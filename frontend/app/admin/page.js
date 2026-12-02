@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { DEMO_ORDERS, DEMO_ORDER_ITEMS, DEMO_ORDER_STATUS_HISTORY, DEMO_VOUCHERS, ORDER_STATUS_LABELS, ORDER_STATUS_BADGES, PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, formatOrderDate, loadDemoOrderData, saveDemoOrderData } from '../lib/demo-orders';
 import BrandLogo from '../../components/BrandLogo';
+import InventoryPanel from '../../components/admin/InventoryPanel';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080';
@@ -1305,6 +1306,23 @@ export default function AdminDashboard() {
               </button>
             </li>
             )}
+
+            {isAdmin && (
+                <li className="nav-item">
+                  <button
+                      onClick={() => setActiveTab('inventory')}
+                      className={`nav-link rounded-3 px-3 py-2 fw-semibold d-flex align-items-center gap-3 w-100 text-start border-0 ${
+                          activeTab === 'inventory'
+                              ? 'active bg-primary-subtle text-primary'
+                              : 'text-secondary bg-transparent hover-primary'
+                      }`}
+                  >
+                    <i className="bi bi-boxes fs-5"></i>
+                    {sidebarOpen && <span>Tồn kho</span>}
+                  </button>
+                </li>
+            )}
+
             <li className="nav-item">
               <button
                 onClick={() => setActiveTab('orders')}
@@ -1420,6 +1438,7 @@ export default function AdminDashboard() {
                 {activeTab === 'categories' && 'Quản Lý Danh mục'}
                 {activeTab === 'brands' && 'Quản Lý Thương hiệu'}
                 {activeTab === 'users' && 'Quản Lý Tài Khoản'}
+                {activeTab === 'inventory' && 'Quản Lý Tồn Kho'}
                 {activeTab === 'orders' && 'Quản lý đơn hàng'}
               </h4>
 
@@ -1583,7 +1602,21 @@ export default function AdminDashboard() {
                 <i className="bi bi-people-fill me-2"></i>Tài khoản & Phân quyền ({users.length})
               </button>
             </li>
+            <li className="nav-item">
+              <button
+                  onClick={() => setActiveTab('inventory')}
+                  className={`nav-link fw-semibold px-4 py-2 ${
+                      activeTab === 'inventory' ? 'active' : 'text-secondary'
+                  }`}
+              >
+                <i className="bi bi-boxes me-2"></i>Tồn kho
+              </button>
+            </li>
           </ul>
+          )}
+
+          {isAdmin && activeTab === 'inventory' && (
+              <InventoryPanel products={products} />
           )}
 
           {/* ================= 5. BẢNG PRODUCTS (TAB CHÍNH THEO CSDL) ================= */}
