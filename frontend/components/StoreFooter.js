@@ -11,15 +11,12 @@ export default function StoreFooter() {
 
                 <p className="text-secondary small">
                   Chuỗi bán lẻ thiết bị di động, điện thoại thông minh,
-                  laptop chính hãng hàng đầu Việt Nam. Tích hợp giải pháp
-                  đề xuất thông minh theo kiến trúc Microservices và
-                  Trí tuệ nhân tạo.
+                  laptop chính hãng hàng đầu Việt Nam.
                 </p>
 
                 <p className="small mb-1">
                   <i className="bi bi-geo-alt me-2 text-warning"></i>
-                  Trụ sở: 123 Cầu Giấy, Hà Nội
-                </p>
+                  Trụ sở: 296 Cầu Diễn, Hà Nội                </p>
 
                 <p className="small mb-1">
                   <i className="bi bi-telephone me-2 text-warning"></i>
