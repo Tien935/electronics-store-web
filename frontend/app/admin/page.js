@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useMemo } from 'react';
 import { DEMO_ORDERS, DEMO_ORDER_ITEMS, DEMO_ORDER_STATUS_HISTORY, DEMO_VOUCHERS, ORDER_STATUS_LABELS, ORDER_STATUS_BADGES, PAYMENT_METHOD_LABELS, PAYMENT_STATUS_LABELS, formatOrderDate, loadDemoOrderData, saveDemoOrderData } from '../lib/demo-orders';
 import BrandLogo from '../../components/BrandLogo';
+import AdminOverviewDashboard from '../../components/admin/AdminOverviewDashboard';
 import InventoryPanel from '../../components/admin/InventoryPanel';
 
 const API_BASE_URL =
@@ -96,7 +97,6 @@ export default function AdminDashboard() {
   const [isEditingProduct, setIsEditingProduct] = useState(false);
   const [currentEditId, setCurrentEditId] = useState(null);
   const [validated, setValidated] = useState(false);
-  const [isSubmittingProduct, setIsSubmittingProduct] = useState(false);
   const [formData, setFormData] = useState({
     sku: '',
     name: '',
@@ -1431,9 +1431,10 @@ export default function AdminDashboard() {
         {/* Main Dashboard Body */}
         <main className="flex-grow-1 overflow-auto p-4">
           {/* Page Header */}
-          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+          {activeTab !== 'dashboard' && <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
             <div>
               <h4 className="fw-bold text-dark mb-1">
+                {activeTab === 'dashboard' && 'Dashboard'}
                 {activeTab === 'products' && 'Quản Lý Sản phẩm'}
                 {activeTab === 'categories' && 'Quản Lý Danh mục'}
                 {activeTab === 'brands' && 'Quản Lý Thương hiệu'}
@@ -1471,10 +1472,10 @@ export default function AdminDashboard() {
 
 
             </div>
-          </div>
+          </div>}
 
           {/* ================= 3. STATS STRIP ================= */}
-                    {isAdmin && (
+                    {isAdmin && activeTab !== 'dashboard' && (
 <div className="row g-3 mb-4">
             {/* Thẻ 1: Products */}
             <div className="col-12 col-sm-6 col-xl-3">
@@ -1568,7 +1569,7 @@ export default function AdminDashboard() {
           )}
 
           {/* ================= 4. TAB NAVIGATION ================= */}
-                    {isAdmin && (
+                    {isAdmin && activeTab !== 'dashboard' && (
 <ul className="nav nav-pills mb-3 bg-white p-2 rounded-3 shadow-sm border">
             <li className="nav-item">
               <button
@@ -1617,6 +1618,27 @@ export default function AdminDashboard() {
 
           {isAdmin && activeTab === 'inventory' && (
               <InventoryPanel products={products} />
+          )}
+
+          {isAdmin && activeTab === 'dashboard' && (
+            <AdminOverviewDashboard
+              products={products}
+              categories={categories}
+              brands={brands}
+              users={users}
+              orders={orders}
+              orderItems={orderItems}
+              onViewOrders={() => setActiveTab('orders')}
+              onViewProducts={() => setActiveTab('products')}
+              onViewProduct={(product) => {
+                const catalogProduct = products.find((item) => String(item.id) === String(product.productId ?? product.id));
+                setSearchKeyword(catalogProduct?.sku || catalogProduct?.name || product.sku || product.name || '');
+                setCategoryFilter('ALL');
+                setBrandFilter('ALL');
+                setStatusFilter('ALL');
+                setActiveTab('products');
+              }}
+            />
           )}
 
           {/* ================= 5. BẢNG PRODUCTS (TAB CHÍNH THEO CSDL) ================= */}
@@ -2298,7 +2320,6 @@ export default function AdminDashboard() {
                               <div className="btn-group btn-group-sm">
                                 <button
                                   onClick={() => handleToggleUserStatus(u.id)}
-                                  disabled={busyUserId !== null || u.id === currentUser?.id}
                                   className={`btn btn-light border ${u.status === 'ACTIVE' ? 'text-warning' : 'text-success'}`}
                                   title={u.status === 'ACTIVE' ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
                                 >
@@ -2315,7 +2336,7 @@ export default function AdminDashboard() {
                                   onClick={() => handleDeleteUser(u.id, u.email)}
                                   className="btn btn-light text-danger border"
                                   title="Xóa tài khoản"
-                                  disabled={busyUserId !== null || u.id === currentUser?.id}
+                                  disabled={u.id === 1}
                                 >
                                   <i className="bi bi-trash"></i>
                                 </button>

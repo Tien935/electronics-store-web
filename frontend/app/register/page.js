@@ -88,7 +88,7 @@ export default function RegisterPage() {
   return (
     <div className="min-vh-100 d-flex align-items-center justify-content-center bg-light py-5">
       <div className="card shadow-lg border-0" style={{ maxWidth: '520px', width: '100%', borderRadius: '16px' }}>
-        {/* Header thẻ màu đỏ CellphoneS */}
+        {/* Header thẻ màu đỏ */}
         <div
           className="card-header text-white text-center py-4 rounded-top-4"
           style={{ backgroundColor: '#d70018' }}

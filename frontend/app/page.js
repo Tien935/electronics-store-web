@@ -23,9 +23,11 @@ const mapProductFromApi = (product) => ({
   updated_at: product.updatedAt,
 });
 
+const FLASH_SALE_SECONDS = 6 * 60 * 60 + 42 * 60 + 15;
+
 export default function Home() {
   const router = useRouter();
-  const [secondsLeft, setSecondsLeft] = useState(6 * 60 * 60 + 42 * 60 + 15);
+  const [secondsLeft, setSecondsLeft] = useState(FLASH_SALE_SECONDS);
   const [notice, setNotice] = useState('');
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -87,11 +89,16 @@ export default function Home() {
 
   useEffect(() => {
     const storageKey = 'techmart-flash-sale-ends-at';
-    const savedEndsAt = Number(window.localStorage.getItem(storageKey));
-    const endsAt = savedEndsAt > Date.now()
-      ? savedEndsAt
-      : Date.now() + (6 * 60 * 60 + 42 * 60 + 15) * 1000;
-    window.localStorage.setItem(storageKey, String(endsAt));
+    let endsAt = Date.now() + FLASH_SALE_SECONDS * 1000;
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) || 'null');
+      if (saved && saved.duration === FLASH_SALE_SECONDS && saved.endsAt > Date.now()) {
+        endsAt = saved.endsAt;
+      }
+    } catch {
+      // Ignore invalid localStorage format and reset countdown
+    }
+    window.localStorage.setItem(storageKey, JSON.stringify({ duration: FLASH_SALE_SECONDS, endsAt }));
     const updateCountdown = () => {
       setSecondsLeft(Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)));
     };

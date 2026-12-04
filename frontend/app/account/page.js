@@ -5,6 +5,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import StoreHeader from '../../components/StoreHeader';
 import StoreFooter from '../../components/StoreFooter';
+import { getDistrictsByProvinceCode, getProvinces, getWardsByDistrictCode } from 'vn-local-divisions/legacy';
+import SearchableAddressSelect from '../../components/SearchableAddressSelect';
+import { formatCustomerAddress, loadCustomerAddress, saveCustomerAddress } from '../lib/customer-address';
 import {
   DEMO_ORDERS,
   DEMO_ORDER_ITEMS,
@@ -28,10 +31,12 @@ const formatDate = (value) => {
 
 const formatMoney = (value = 0) => `${Number(value).toLocaleString('vi-VN')}₫`;
 
+const LEGACY_PROVINCES = getProvinces();
+
 const sections = [
   { id: 'overview', label: 'Tổng quan', icon: 'bi-house-door' },
   { id: 'orders', label: 'Đơn hàng của tôi', icon: 'bi-box-seam' },
-  { id: 'profile', label: 'Xem hồ sơ', icon: 'bi-person-vcard' },
+  { id: 'profile', label: 'Thông tin tài khoản', icon: 'bi-person-vcard' },
 ];
 
 function OrderCard({ order, itemCount, onDetails, compact = false }) {
@@ -72,6 +77,10 @@ export default function AccountPage() {
   const [orderItems, setOrderItems] = useState(DEMO_ORDER_ITEMS);
   const [orderHistory, setOrderHistory] = useState(DEMO_ORDER_STATUS_HISTORY);
   const [vouchers, setVouchers] = useState(DEMO_VOUCHERS);
+  const [savedAddress, setSavedAddress] = useState(null);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profileForm, setProfileForm] = useState({ full_name: '', phone: '', email: '', provinceCode: '', districtCode: '', wardCode: '', street: '' });
+  const [profileError, setProfileError] = useState('');
 
   useEffect(() => {
     const syncOrders = () => {
@@ -111,6 +120,11 @@ export default function AccountPage() {
     }
   }, [router]);
 
+  useEffect(() => {
+    if (!user) return;
+    setSavedAddress(loadCustomerAddress(user));
+  }, [user]);
+
   const customerOrders = useMemo(
     () => user ? orders.filter((order) => Number(order.user_id) === Number(user.id)) : [],
     [orders, user],
@@ -119,11 +133,50 @@ export default function AccountPage() {
   if (!user) return <div className="min-vh-100 d-flex align-items-center justify-content-center text-muted">Đang tải tài khoản...</div>;
 
   const displayName = user.full_name || user.fullName || user.name || user.email || 'Khách hàng';
-  const statusLabel = user.status === 'INACTIVE' ? 'Ngừng hoạt động' : 'Đang hoạt động';
   const completedOrders = customerOrders.filter((order) => order.status === 'COMPLETED').length;
   const pendingOrders = customerOrders.filter((order) => !['COMPLETED', 'CANCELLED'].includes(order.status)).length;
   const recentOrders = customerOrders.slice(0, 3);
   const orderItemCount = (order) => orderItems.filter((item) => item.order_id === order.id).length;
+  const defaultAddressText = formatCustomerAddress(savedAddress);
+  const openProfileModal = () => {
+    const province = savedAddress && LEGACY_PROVINCES.find((item) => item.code === savedAddress.provinceCode || item.name === savedAddress.province || item.shortName === savedAddress.province);
+    const district = province && getDistrictsByProvinceCode(province.code).find((item) => item.code === savedAddress.districtCode || item.name === savedAddress.district || item.shortName === savedAddress.district);
+    const ward = district && getWardsByDistrictCode(district.code).find((item) => item.code === savedAddress.wardCode || item.name === savedAddress.ward || item.shortName === savedAddress.ward);
+    setProfileError('');
+    setProfileForm({
+      full_name: user.full_name || user.fullName || user.name || '',
+      phone: user.phone || '',
+      email: user.email || '',
+      provinceCode: savedAddress?.provinceCode || province?.code || '',
+      districtCode: savedAddress?.districtCode || district?.code || '',
+      wardCode: savedAddress?.wardCode || ward?.code || '',
+      street: savedAddress?.street || '',
+    });
+    setShowProfileModal(true);
+  };
+  const saveProfile = (event) => {
+    event.preventDefault();
+    const hasAddressData = Boolean(profileForm.provinceCode || profileForm.districtCode || profileForm.wardCode || profileForm.street.trim());
+    const province = LEGACY_PROVINCES.find((item) => item.code === profileForm.provinceCode);
+    const district = getDistrictsByProvinceCode(profileForm.provinceCode).find((item) => item.code === profileForm.districtCode);
+    const ward = getWardsByDistrictCode(profileForm.districtCode).find((item) => item.code === profileForm.wardCode);
+    if (hasAddressData && (!province || !district || !ward || !profileForm.street.trim())) {
+      setProfileError('Vui lòng chọn đủ tỉnh/thành, quận/huyện, phường/xã và nhập địa chỉ cụ thể.');
+      return;
+    }
+    const nextUser = { ...user, full_name: profileForm.full_name.trim(), fullName: profileForm.full_name.trim(), name: profileForm.full_name.trim(), phone: profileForm.phone.trim(), email: profileForm.email.trim() };
+    if (hasAddressData) {
+      const nextAddress = { recipient: nextUser.full_name, phone: nextUser.phone, province: province.name, district: district.name, ward: ward.name, provinceCode: province.code, districtCode: district.code, wardCode: ward.code, street: profileForm.street.trim(), isDefault: true };
+      saveCustomerAddress(nextUser, nextAddress);
+      setSavedAddress(nextAddress);
+    } else {
+      saveCustomerAddress(nextUser, null);
+      setSavedAddress(null);
+    }
+    localStorage.setItem('currentUser', JSON.stringify(nextUser));
+    setUser(nextUser);
+    setShowProfileModal(false);
+  };
 
   return (
     <main className="min-vh-100" style={{ background: '#f4f6f8' }}>
@@ -220,17 +273,17 @@ export default function AccountPage() {
             {activeSection === 'profile' && (
               <div className="card border-0 shadow-sm rounded-4">
                 <div className="card-body p-4 p-lg-5">
-                  <div className="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
-                    <div><h1 className="h3 fw-bold mb-1">Hồ sơ của tôi</h1><p className="text-muted mb-0">Thông tin thành viên của bạn</p></div>
-                    <span className={`badge rounded-pill px-3 py-2 ${user.status === 'INACTIVE' ? 'bg-secondary' : 'bg-success'}`}>{statusLabel}</span>
+                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+                    <h1 className="h5 fw-bold mb-0">Thông tin cá nhân</h1>
+                    <button type="button" className="btn btn-link text-danger text-decoration-none p-0" onClick={openProfileModal}><i className="bi bi-pencil-square me-2" />Cập nhật</button>
                   </div>
                   <div className="row g-3">
-                    <div className="col-md-6"><div className="border rounded-3 p-3 h-100"><div className="small text-muted mb-1">Họ và tên</div><strong>{displayName}</strong></div></div>
-                    <div className="col-md-6"><div className="border rounded-3 p-3 h-100"><div className="small text-muted mb-1">Email</div><strong>{user.email || 'Chưa có thông tin'}</strong></div></div>
-                    <div className="col-md-6"><div className="border rounded-3 p-3 h-100"><div className="small text-muted mb-1">Số điện thoại</div><strong>{user.phone || 'Chưa có thông tin'}</strong></div></div>
-                    <div className="col-md-6"><div className="border rounded-3 p-3 h-100"><div className="small text-muted mb-1">Ngày tạo tài khoản</div><strong>{formatDate(user.created_at || user.createdAt)}</strong></div></div>
+                    <div className="col-md-6"><div className="border-bottom py-3 d-flex justify-content-between gap-3"><span className="text-muted">Họ và tên:</span><strong className="text-end">{displayName}</strong></div></div>
+                    <div className="col-md-6"><div className="border-bottom py-3 d-flex justify-content-between gap-3"><span className="text-muted">Số điện thoại:</span><strong className="text-end">{user.phone || '—'}</strong></div></div>
+                    <div className="col-md-6"><div className="border-bottom py-3 d-flex justify-content-between gap-3"><span className="text-muted">Email:</span><strong className="text-end text-break">{user.email || '—'}</strong></div></div>
+                    <div className="col-md-6"><div className="border-bottom py-3 d-flex justify-content-between gap-3"><span className="text-muted">Ngày tạo tài khoản:</span><strong className="text-end">{formatDate(user.created_at || user.createdAt)}</strong></div></div>
+                    <div className="col-12"><div className="py-3"><div className="text-muted mb-2">Địa chỉ:</div><strong className="fw-medium">{defaultAddressText || 'Chưa có địa chỉ'}</strong></div></div>
                   </div>
-                  <div className="alert alert-light border mt-4 mb-0"><i className="bi bi-info-circle text-primary me-2" />Thông tin hiển thị theo dữ liệu tài khoản hiện có.</div>
                 </div>
               </div>
             )}
@@ -271,6 +324,31 @@ export default function AccountPage() {
           </div>
         );
       })()}
+
+      {showProfileModal && (
+        <div className="modal d-block account-profile-drawer-overlay" role="dialog" aria-modal="true" style={{ background: 'rgba(0,0,0,.5)', zIndex: 1080 }} onClick={() => setShowProfileModal(false)}>
+          <div className="modal-dialog account-profile-drawer m-0 h-100" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-content border-0 rounded-4">
+              <form onSubmit={saveProfile}>
+                <div className="modal-header"><h2 className="h5 modal-title fw-bold mb-0">Cập nhật thông tin cá nhân</h2><button type="button" className="btn-close" onClick={() => setShowProfileModal(false)} aria-label="Đóng" /></div>
+                <div className="modal-body"><div className="row g-3">
+                  <div className="col-md-6"><label className="form-label" htmlFor="profile-full-name">Họ và tên</label><input id="profile-full-name" className="form-control" value={profileForm.full_name} onChange={(event) => setProfileForm((current) => ({ ...current, full_name: event.target.value }))} required /></div>
+                  <div className="col-md-6"><label className="form-label" htmlFor="profile-phone">Số điện thoại</label><input id="profile-phone" type="tel" className="form-control" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></div>
+                  <div className="col-12"><label className="form-label" htmlFor="profile-email">Email</label><input id="profile-email" type="email" className="form-control" value={profileForm.email} onChange={(event) => setProfileForm((current) => ({ ...current, email: event.target.value }))} required /></div>
+                  <div className="col-12"><hr className="my-1" /><h3 className="h6 fw-bold mb-0">Địa chỉ</h3></div>
+                  <SearchableAddressSelect id="profile-province" label="Tỉnh / Thành phố" placeholder="Chọn tỉnh / thành phố" searchPlaceholder="Tìm tỉnh / thành phố..." value={profileForm.provinceCode} options={LEGACY_PROVINCES} onChange={(provinceCode) => setProfileForm((current) => ({ ...current, provinceCode, districtCode: '', wardCode: '' }))} />
+                  <SearchableAddressSelect id="profile-district" label="Quận / Huyện" placeholder="Chọn quận / huyện" searchPlaceholder="Tìm quận / huyện..." value={profileForm.districtCode} options={getDistrictsByProvinceCode(profileForm.provinceCode)} disabled={!profileForm.provinceCode} onChange={(districtCode) => setProfileForm((current) => ({ ...current, districtCode, wardCode: '' }))} />
+                  <SearchableAddressSelect id="profile-ward" label="Phường / Xã" placeholder="Chọn phường / xã" searchPlaceholder="Tìm phường / xã..." value={profileForm.wardCode} options={getWardsByDistrictCode(profileForm.districtCode)} disabled={!profileForm.districtCode} onChange={(wardCode) => setProfileForm((current) => ({ ...current, wardCode }))} />
+                  <div className="col-md-6"><label className="form-label" htmlFor="profile-street">Địa chỉ cụ thể</label><input id="profile-street" className="form-control" placeholder="Số nhà, tên đường..." value={profileForm.street} onChange={(event) => setProfileForm((current) => ({ ...current, street: event.target.value }))} /></div>
+                  {profileError && <div className="col-12"><div className="alert alert-danger py-2 mb-0">{profileError}</div></div>}
+                </div></div>
+                <div className="modal-footer"><button type="button" className="btn btn-light rounded-pill px-4" onClick={() => setShowProfileModal(false)}>Hủy</button><button type="submit" className="btn btn-danger rounded-pill px-4">Lưu thay đổi</button></div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
     </main>
   );
 }

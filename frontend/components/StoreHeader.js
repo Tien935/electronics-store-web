@@ -112,6 +112,7 @@ export default function StoreHeader({ searchValue, onSearchChange, searchPlaceho
       <span className="dept-phone">
         <i className="bi bi-telephone-inbound me-1" />Mua hàng: 1800.6868 (Miễn phí)
       </span>
+      <Link className="dept-all" href="/products"><i className="bi bi-grid-fill me-2" />Tất cả sản phẩm</Link><Link className="dept-link hot" href="/#flash"><i className="bi bi-lightning-charge-fill me-1" />Hotsale Cuối Tuần</Link><Link className="dept-link" href="/products?category=dien-thoai">Điện thoại di động</Link><Link className="dept-link" href="/products?category=laptop">Laptop / Máy tính xách tay</Link><Link className="dept-link" href="/products?category=tablet">Máy tính bảng (Tablet)</Link><Link className="dept-link" href="/products?category=phu-kien">Phụ kiện &amp; Tai nghe</Link><Link className="dept-link" href="/products?category=smartwatch">Đồng hồ thông minh</Link><span className="dept-spacer" /><span className="dept-phone"></span>
     </div></nav></header>
   </>;
 }
