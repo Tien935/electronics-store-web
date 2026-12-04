@@ -1,9 +1,14 @@
-const DEFAULT_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8085";
+const DEFAULT_URL =
+  process.env.NEXT_PUBLIC_AI_SERVICE_URL ??
+  process.env.NEXT_PUBLIC_API_URL ??
+  "http://localhost:8085";
 const DEFAULT_AI_PREFIX = process.env.NEXT_PUBLIC_AI_PREFIX ?? "/api/v1";
 
 export async function streamChat(message, history, onEvent, signal) {
   const token =
-    typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
+    typeof window !== "undefined"
+      ? localStorage.getItem("accessToken") ?? localStorage.getItem("access_token")
+      : null;
 
   let url = `${DEFAULT_URL}${DEFAULT_AI_PREFIX}/chat/stream`;
   let res;

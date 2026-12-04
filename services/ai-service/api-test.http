@@ -1,0 +1,80 @@
+### 1. Health check - Kiểm tra service đang chạy
+GET http://localhost:8085/health
+
+### 2. Kiểm tra kết nối cổng các microservice (3000, 8080-8084, 8761)
+GET http://localhost:8085/ports
+
+### 3. Danh sách endpoints của AI Service
+GET http://localhost:8085/
+
+### 3b. Lời chào & gợi ý mở đầu khi mở khung chat trực tiếp
+GET http://localhost:8085/api/v1/chat/welcome
+
+### 4. Chat AI (JSON) - So sánh sản phẩm
+POST http://localhost:8085/api/v1/chat
+Content-Type: application/json
+
+{
+  "message": "So sánh iPhone 16 Pro Max và Samsung Galaxy S24 Ultra về camera và pin",
+  "history": []
+}
+
+### 5. Chat AI (JSON) - Hỏi tồn kho chi nhánh (gọi tool check_inventory)
+POST http://localhost:8085/api/v1/chat
+Content-Type: application/json
+
+{
+  "message": "iPhone 15 Pro Max còn hàng ở Hà Nội không?",
+  "history": []
+}
+
+### 6. Chat AI (JSON) - Hỏi giá sản phẩm (gọi tool get_product_price)
+POST http://localhost:8085/api/v1/chat
+Content-Type: application/json
+
+{
+  "message": "Giá Xiaomi 14 hiện tại bao nhiêu?",
+  "history": []
+}
+
+### 7. Chat AI (SSE Streaming) - Trả lời theo thời gian thực
+POST http://localhost:8085/api/v1/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "message": "Tư vấn cho mình điện thoại tầm 10 triệu pin trâu",
+  "history": []
+}
+
+### 8. Advisor - Lấy danh sách 4 câu hỏi tư vấn
+GET http://localhost:8085/api/v1/advisor/questions
+
+### 9. Advisor - Gợi ý máy theo 4 câu trả lời
+POST http://localhost:8085/api/v1/advisor/recommend
+Content-Type: application/json
+
+{
+  "answers": {
+    "budget": "10_20",
+    "usage": "gaming",
+    "brand": "any",
+    "priority": "performance"
+  }
+}
+
+### 10. Advisor - Gửi phản hồi đánh giá (HTTP 204)
+POST http://localhost:8085/api/v1/advisor/feedback
+Content-Type: application/json
+
+{
+  "product_id": "xiaomi_14",
+  "verdict": "like",
+  "answers": {
+    "budget": "10_20",
+    "usage": "gaming",
+    "brand": "any",
+    "priority": "performance"
+  },
+  "comment": "Tư vấn chính xác"
+}

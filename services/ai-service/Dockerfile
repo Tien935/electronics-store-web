@@ -1,9 +1,9 @@
-FROM python:3.11-slim
+FROM eclipse-temurin:21-jdk
 WORKDIR /srv
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY data/phones_spec.json ./data/phones_spec.json
+RUN find app -name "*.java" > sources.txt \
+    && javac -encoding UTF-8 -d out @sources.txt \
+    && rm sources.txt
 EXPOSE 8085
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8085"]
+CMD ["java", "-Dfile.encoding=UTF-8", "-cp", "out", "app.main"]

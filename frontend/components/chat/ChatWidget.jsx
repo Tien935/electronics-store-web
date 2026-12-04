@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useChat } from "@/hooks/useChat";
-import { recommend } from "@/lib/advisor-api";
+import { getChatWelcome, getQuestions, recommend } from "@/lib/advisor-api";
 import styles from "./ChatWidget.module.css";
 
 // 4 gợi ý ban đầu khi mở chat
@@ -72,7 +73,27 @@ function formatMessage(text) {
 // Trạng thái giao diện
 const VIEW = { WELCOME: "welcome", QUIZ: "quiz", RESULT: "result", CHAT: "chat" };
 
+const OPTION_META = Object.fromEntries(
+  QUIZ_QUESTIONS.flatMap((q) =>
+    q.options.map((o) => [o.value, { desc: o.desc, tag: o.tag, icon: o.icon }])
+  )
+);
+
+function mergeQuizQuestions(remoteQuestions) {
+  if (!Array.isArray(remoteQuestions) || remoteQuestions.length === 0) {
+    return QUIZ_QUESTIONS;
+  }
+  return remoteQuestions.map((rq) => ({
+    ...rq,
+    options: (rq.options || []).map((opt) => ({
+      ...(OPTION_META[opt.value] || { icon: "bi-check2-circle" }),
+      ...opt,
+    })),
+  }));
+}
+
 export default function ChatWidget() {
+  const pathname = usePathname();
   const [open, setOpen]       = useState(false);
   const [view, setView]       = useState(VIEW.WELCOME);
   const [input, setInput]     = useState("");
@@ -80,9 +101,50 @@ export default function ChatWidget() {
   const [quizAnswers, setQuizAnswers] = useState({});
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizResult, setQuizResult]   = useState(null);
+  const [quizQuestions, setQuizQuestions] = useState(QUIZ_QUESTIONS);
+  const [welcomeData, setWelcomeData] = useState({
+    title: "Trợ lý AI TECH-MART",
+    greeting:
+      "Xin chào anh/chị! Em là trợ lý AI tư vấn bán hàng của **TECH-MART**.\n\n" +
+      "Em có thể hỗ trợ anh/chị:\n" +
+      "• Tư vấn chọn điện thoại theo ngân sách và nhu cầu (chơi game, chụp ảnh, pin trâu...)\n" +
+      "• So sánh chi tiết cấu hình, camera, hiệu năng và giá bán giữa các dòng máy\n" +
+      "• Kiểm tra giá niêm yết và tồn kho tại **150 chi nhánh** trên toàn quốc\n\n" +
+      "Anh/chị đang quan tâm mẫu điện thoại nào hoặc muốn tìm máy trong tầm giá bao nhiêu ạ?",
+    suggestions: [],
+  });
 
   const { messages, loading, send, stop, reset } = useChat();
   const bottomRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    Promise.allSettled([getChatWelcome(), getQuestions()]).then(([wRes, qRes]) => {
+      if (!active) return;
+      if (wRes.status === "fulfilled" && wRes.value) {
+        setWelcomeData((prev) => ({
+          title: wRes.value.title || prev.title,
+          greeting: wRes.value.greeting || prev.greeting,
+          suggestions: Array.isArray(wRes.value.suggestions) ? wRes.value.suggestions : prev.suggestions,
+        }));
+      }
+      if (qRes.status === "fulfilled" && qRes.value?.questions) {
+        setQuizQuestions(mergeQuizQuestions(qRes.value.questions));
+      }
+    });
+    return () => { active = false; };
+  }, [open]);
+
+  const quickItems = useMemo(() => {
+    const suggestions = welcomeData.suggestions;
+    if (suggestions.length === 0) return QUICK_QUESTIONS;
+    return QUICK_QUESTIONS.map((item, idx) =>
+      idx === 0 || !suggestions[idx]
+        ? item
+        : { ...item, msg: suggestions[idx] }
+    );
+  }, [welcomeData.suggestions]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -113,11 +175,11 @@ export default function ChatWidget() {
   };
 
   const handlePickOption = async (opt) => {
-    const q = QUIZ_QUESTIONS[quizStep];
+    const q = quizQuestions[quizStep];
     const newAns = { ...quizAnswers, [q.id]: opt.value };
     setQuizAnswers(newAns);
 
-    if (quizStep < QUIZ_QUESTIONS.length - 1) {
+    if (quizStep < quizQuestions.length - 1) {
       setQuizStep(quizStep + 1);
     } else {
       setQuizLoading(true);
@@ -151,6 +213,8 @@ export default function ChatWidget() {
   /* ══════════════════════════════════════════════
      FAB (nút nổi) khi chưa mở
   ══════════════════════════════════════════════ */
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/staff')) return null;
+
   if (!open) return (
     <div className={styles.fabWrapper}>
       <span className={styles.fabPulse}></span>
@@ -207,7 +271,7 @@ export default function ChatWidget() {
 
             <div className={styles.quickLabel}>Chọn nhanh để bắt đầu:</div>
             <div className={styles.quickGrid}>
-              {QUICK_QUESTIONS.map((q, i) => (
+              {quickItems.map((q, i) => (
                 <button key={i} className={styles.quickCard}
                   onClick={() => i === 0 ? startQuiz() : handleQuickQ(q)}>
                   <i className={`bi ${q.icon} ${styles.quickIcon}`}></i>
@@ -225,21 +289,21 @@ export default function ChatWidget() {
           <div className={styles.quizWrap}>
             <div className={styles.quizProgress}>
               <span className={styles.quizStep}>
-                Câu {quizStep + 1} / {QUIZ_QUESTIONS.length}
+                Câu {quizStep + 1} / {quizQuestions.length}
               </span>
-              <span className={styles.quizStepName}>{QUIZ_QUESTIONS[quizStep].short}</span>
+              <span className={styles.quizStepName}>{quizQuestions[quizStep].short}</span>
             </div>
             <div className={styles.quizBar}>
               <div className={styles.quizBarFill}
-                style={{ width: `${((quizStep + 1) / QUIZ_QUESTIONS.length) * 100}%` }}>
+                style={{ width: `${((quizStep + 1) / quizQuestions.length) * 100}%` }}>
               </div>
             </div>
 
-            <h4 className={styles.quizTitle}>{QUIZ_QUESTIONS[quizStep].title}</h4>
+            <h4 className={styles.quizTitle}>{quizQuestions[quizStep].title}</h4>
 
             <div className={styles.optionList}>
-              {QUIZ_QUESTIONS[quizStep].options.map((opt) => {
-                const active = quizAnswers[QUIZ_QUESTIONS[quizStep].id] === opt.value;
+              {quizQuestions[quizStep].options.map((opt) => {
+                const active = quizAnswers[quizQuestions[quizStep].id] === opt.value;
                 return (
                   <button key={opt.value}
                     className={`${styles.optCard} ${active ? styles.optCardActive : ""}`}
@@ -323,6 +387,30 @@ export default function ChatWidget() {
         {/* VIEW: CHAT */}
         {view === VIEW.CHAT && (
           <div className={styles.chatArea} aria-live="polite">
+            {welcomeData.greeting && (
+              <div className={styles.rowBot}>
+                <div className={styles.botAvatar}><i className="bi bi-headset"></i></div>
+                <div className={styles.bubbleBot}>
+                  <div className={styles.bubbleText}>
+                    {formatMessage(welcomeData.greeting)}
+                  </div>
+                  {messages.length === 0 && welcomeData.suggestions.length > 0 && (
+                    <div className={styles.sources}>
+                      <div className={styles.sourcesLabel}>Gợi ý câu hỏi nhanh:</div>
+                      {welcomeData.suggestions.map((sug, idx) => (
+                        <button
+                          key={idx}
+                          className={styles.sourceChip}
+                          onClick={() => send(sug)}
+                        >
+                          <span>{sug}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             {messages.map((m) => (
               <div key={m.id} className={m.role === "user" ? styles.rowUser : styles.rowBot}>
                 {m.role === "assistant" && (

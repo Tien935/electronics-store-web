@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import BrandLogo from "../../components/BrandLogo";
 import { getQuestions, recommend, sendFeedback } from "@/lib/advisor-api";
 import { useChat } from "@/hooks/useChat";
 import styles from "./page.module.css";
@@ -49,13 +49,32 @@ export default function AiAdvisorPage() {
 
   const chat = useChat(seedHistory);
 
-  useEffect(() => {
+  function loadQuestions() {
     getQuestions()
-      .then((d) => setQuestions(d.questions || []))
+      .then((d) => {
+        setQuestions(d.questions || []);
+        setError("");
+        setStage("quiz");
+      })
       .catch((e) => {
         setError(e.message || "Không thể tải bộ câu hỏi tư vấn");
         setStage("error");
       });
+  }
+
+  useEffect(() => {
+    let active = true;
+    getQuestions()
+      .then((d) => {
+        if (!active) return;
+        setQuestions(d.questions || []);
+      })
+      .catch((e) => {
+        if (!active) return;
+        setError(e.message || "Không thể tải bộ câu hỏi tư vấn");
+        setStage("error");
+      });
+    return () => { active = false; };
   }, []);
 
   const total = questions.length;
@@ -97,8 +116,8 @@ export default function AiAdvisorPage() {
     setVotes((prev) => ({ ...prev, [productId]: type }));
     try {
       await sendFeedback({
-        productId,
-        type,
+        product_id: productId,
+        verdict: type,
         answers,
       });
     } catch {
@@ -118,9 +137,7 @@ export default function AiAdvisorPage() {
       <div className={styles.container}>
         {/* Navigation top */}
         <header className={styles.topNav}>
-          <Link href="/" className={styles.backHomeBtn}>
-            <i className="bi bi-arrow-left me-1"></i> Quay lại Cửa hàng TECH-MART
-          </Link>
+          <BrandLogo tone="dark" />
           <div className={styles.badgeGenAI}>
             <span className={styles.sparkleIcon}><i className="bi bi-stars"></i></span>
             <span>GenAI RAG Advisor 2026</span>
@@ -228,7 +245,10 @@ export default function AiAdvisorPage() {
             <h3>Rất tiếc, đã có sự cố kết nối</h3>
             <p>{error || "Không thể kết nối tới dịch vụ AI. Vui lòng kiểm tra lại ai-service."}</p>
             <div className={styles.errorActions}>
-              <button onClick={() => submit(answers)} className={styles.primaryBtn}>
+              <button
+                onClick={() => (questions.length === 0 ? loadQuestions() : submit(answers))}
+                className={styles.primaryBtn}
+              >
                 <i className="bi bi-arrow-clockwise me-1"></i> Thử lại
               </button>
               <button onClick={restart} className={styles.secondaryBtn}>
