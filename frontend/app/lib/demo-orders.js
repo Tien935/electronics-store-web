@@ -27,6 +27,7 @@ export const DEMO_VOUCHERS = [
   { id: 2, code: 'GIAM10', title: 'Giảm 10% Tối Đa 1 Triệu', discount_type: 'PERCENTAGE', discount_value: 10, min_order_amount: 5000000, max_discount_amount: 1000000, usage_limit: 200, used_count: 45, start_date: '2026-11-01T00:00:00', end_date: '2027-01-01T00:00:00', status: 'ACTIVE', created_at: '2026-11-01T00:00:00' },
   { id: 3, code: 'TECHMART1TR', title: 'Khuyến Mãi Flagship Giảm 1 Triệu', discount_type: 'FIXED_AMOUNT', discount_value: 1000000, min_order_amount: 25000000, max_discount_amount: null, usage_limit: 100, used_count: 5, start_date: '2026-11-01T00:00:00', end_date: '2027-01-01T00:00:00', status: 'ACTIVE', created_at: '2026-11-01T00:00:00' },
   { id: 4, code: 'IPHONE16', title: 'Ưu Đãi iPhone 16 Series Giảm 800K', discount_type: 'FIXED_AMOUNT', discount_value: 800000, min_order_amount: 20000000, max_discount_amount: null, usage_limit: 300, used_count: 18, start_date: '2026-11-01T00:00:00', end_date: '2027-01-01T00:00:00', status: 'ACTIVE', created_at: '2026-11-01T00:00:00' },
+  { id: 5, code: 'LANDAU10', title: 'Ưu đãi đơn đầu tiên giảm 10%', discount_type: 'PERCENTAGE', discount_value: 10, min_order_amount: 0, max_discount_amount: 1000000, usage_limit: 9999, used_count: 0, start_date: '2026-01-01T00:00:00', end_date: '2027-12-31T23:59:59', status: 'ACTIVE', first_order_only: true, created_at: '2026-01-01T00:00:00' },
 ];
 
 export const ORDER_STATUS_LABELS = {
@@ -46,11 +47,20 @@ export const getVoucherByCode = (code) => DEMO_VOUCHERS.find((voucher) => vouche
 export const formatOrderDate = (value) => value ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : '—';
 const ORDER_STORAGE_KEY = 'techmart-demo-order-data';
 
+export const isFirstOrderEligible = (orders, user) => {
+  if (!user?.id) return true;
+  return !orders.some((item) => Number(item.user_id) === Number(user.id) && item.id > 3 && item.status !== 'CANCELLED');
+};
+
 export const loadDemoOrderData = () => {
   if (typeof window === 'undefined') return { orders: DEMO_ORDERS, items: DEMO_ORDER_ITEMS, history: DEMO_ORDER_STATUS_HISTORY, vouchers: DEMO_VOUCHERS };
   try {
     const saved = JSON.parse(localStorage.getItem(ORDER_STORAGE_KEY) || 'null');
-    if (saved && Array.isArray(saved.orders) && Array.isArray(saved.items) && Array.isArray(saved.history) && Array.isArray(saved.vouchers)) return saved;
+    if (saved && Array.isArray(saved.orders) && Array.isArray(saved.items) && Array.isArray(saved.history) && Array.isArray(saved.vouchers)) {
+      const existingCodes = new Set(saved.vouchers.map((v) => v.code));
+      const mergedVouchers = [...saved.vouchers, ...DEMO_VOUCHERS.filter((v) => !existingCodes.has(v.code))];
+      return { ...saved, vouchers: mergedVouchers };
+    }
   } catch { /* Use the schema-aligned fixtures below if local data is invalid. */ }
   return { orders: DEMO_ORDERS, items: DEMO_ORDER_ITEMS, history: DEMO_ORDER_STATUS_HISTORY, vouchers: DEMO_VOUCHERS };
 };
@@ -68,7 +78,7 @@ export const createDemoOrder = ({ user, cartItems, shippingAddress, paymentMetho
   const normalizedCode = voucherCode?.trim().toUpperCase() || null;
   const voucher = normalizedCode ? data.vouchers.find((item) => item.code === normalizedCode) : null;
   let discountAmount = 0;
-  if (voucher && voucher.status === 'ACTIVE' && new Date(voucher.start_date) <= new Date(now) && new Date(voucher.end_date) >= new Date(now) && voucher.used_count < voucher.usage_limit && totalAmount >= voucher.min_order_amount) {
+  if (voucher && voucher.status === 'ACTIVE' && new Date(voucher.start_date) <= new Date(now) && new Date(voucher.end_date) >= new Date(now) && voucher.used_count < voucher.usage_limit && totalAmount >= voucher.min_order_amount && (!voucher.first_order_only || isFirstOrderEligible(data.orders, user))) {
     discountAmount = voucher.discount_type === 'PERCENTAGE' ? totalAmount * voucher.discount_value / 100 : voucher.discount_value;
     if (voucher.max_discount_amount != null) discountAmount = Math.min(discountAmount, voucher.max_discount_amount);
     discountAmount = Math.min(Math.round(discountAmount), totalAmount);
