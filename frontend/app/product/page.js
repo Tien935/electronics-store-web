@@ -24,12 +24,6 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-15 08:30:00',
     updated_at: '2026-11-20 14:20:00',
-    colors: [
-      { name: 'Titan Sa Mạc', hex: '#d4af88' },
-      { name: 'Titan Tự Nhiên', hex: '#9f9e9a' },
-      { name: 'Titan Trắng', hex: '#e8e8e6' },
-      { name: 'Titan Đen', hex: '#343538' },
-    ],
   },
   {
     id: 2,
@@ -45,12 +39,6 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-15 09:00:00',
     updated_at: '2026-11-20 15:00:00',
-    colors: [
-      { name: 'Xám Titan', hex: '#8a8d8f' },
-      { name: 'Đen Titan', hex: '#2b2c2d' },
-      { name: 'Tím Titan', hex: '#635b75' },
-      { name: 'Vàng Titan', hex: '#e8d8b8' },
-    ],
   },
   {
     id: 3,
@@ -66,12 +54,6 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-15 09:30:00',
     updated_at: '2026-11-20 15:30:00',
-    colors: [
-      { name: 'Midnight', hex: '#1e2430' },
-      { name: 'Starlight', hex: '#f0e5d8' },
-      { name: 'Space Gray', hex: '#7d7e80' },
-      { name: 'Silver', hex: '#e3e4e6' },
-    ],
   },
   {
     id: 4,
@@ -87,10 +69,6 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-16 08:00:00',
     updated_at: '2026-11-20 16:00:00',
-    colors: [
-      { name: 'Đen Không Gian', hex: '#2e2e2e' },
-      { name: 'Bạc', hex: '#e5e5e5' },
-    ],
   },
   {
     id: 5,
@@ -106,7 +84,6 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-16 09:00:00',
     updated_at: '2026-11-20 16:30:00',
-    colors: [{ name: 'Trắng', hex: '#ffffff' }],
   },
   {
     id: 6,
@@ -122,10 +99,6 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-17 08:00:00',
     updated_at: '2026-11-21 10:00:00',
-    colors: [
-      { name: 'Xám Eclipse', hex: '#3d3d3d' },
-      { name: 'Trắng Platinum', hex: '#f0f0f0' },
-    ],
   },
   {
     id: 7,
@@ -141,10 +114,6 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-17 09:00:00',
     updated_at: '2026-11-21 11:00:00',
-    colors: [
-      { name: 'Đen Da Thuần Chay', hex: '#1c1c1c' },
-      { name: 'Trắng Da Thuần Chay', hex: '#f5f5f5' },
-    ],
   },
   {
     id: 8,
@@ -160,28 +129,24 @@ const DB_PRODUCTS = [
     status: 'ACTIVE',
     created_at: '2026-11-18 08:00:00',
     updated_at: '2026-11-21 12:00:00',
-    colors: [
-      { name: 'Đen Nhám', hex: '#262626' },
-      { name: 'Bạc Khói', hex: '#cfcfcf' },
-    ],
   },
   {
     id: 9, sku: 'AW-S10-42-GPS', name: 'Apple Watch Series 10 GPS 42mm',
     description: 'Apple Watch Series 10 với màn hình OLED rộng, thiết kế mỏng nhẹ và các tính năng theo dõi sức khỏe, luyện tập hằng ngày.',
     price: 10990000, image_url: 'https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=600&h=600&fit=crop', category_id: 5, brand_id: 1,
-    category_name: 'Đồng hồ thông minh', brand_name: 'Apple', status: 'ACTIVE', created_at: '2026-11-20 08:00:00', updated_at: '2026-11-21 08:00:00', colors: [{ name: 'Đen Jet', hex: '#202124' }, { name: 'Bạc', hex: '#d8dadd' }],
+    category_name: 'Đồng hồ thông minh', brand_name: 'Apple', status: 'ACTIVE', created_at: '2026-11-20 08:00:00', updated_at: '2026-11-21 08:00:00',
   },
   {
     id: 10, sku: 'GALAXY-WATCH7-44', name: 'Samsung Galaxy Watch7 44mm',
     description: 'Đồng hồ thông minh Samsung Galaxy Watch7 hỗ trợ theo dõi sức khỏe, GPS và kháng nước 5ATM.',
     price: 7490000, image_url: 'https://images.unsplash.com/photo-1508685096489-7aacd43bd3b1?w=600&h=600&fit=crop', category_id: 5, brand_id: 2,
-    category_name: 'Đồng hồ thông minh', brand_name: 'Samsung', status: 'ACTIVE', created_at: '2026-11-20 09:00:00', updated_at: '2026-11-21 09:00:00', colors: [{ name: 'Bạc', hex: '#c9cbd0' }, { name: 'Xanh', hex: '#455a64' }],
+    category_name: 'Đồng hồ thông minh', brand_name: 'Samsung', status: 'ACTIVE', created_at: '2026-11-20 09:00:00', updated_at: '2026-11-21 09:00:00',
   },
   {
     id: 11, sku: 'SONY-SRS-XB23-BLK', name: 'Loa Bluetooth Sony SRS-XB23',
     description: 'Loa Bluetooth Sony SRS-XB23 nhỏ gọn, âm thanh mạnh mẽ, chống nước IP67 và thời lượng pin đến 12 giờ.',
     price: 2490000, image_url: 'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=600&h=600&fit=crop', category_id: 4, brand_id: 4,
-    category_name: 'Phụ kiện & Tai nghe', brand_name: 'Sony', status: 'ACTIVE', created_at: '2026-11-20 10:00:00', updated_at: '2026-11-21 10:00:00', colors: [{ name: 'Đen', hex: '#222222' }, { name: 'Xanh', hex: '#1688c9' }],
+    category_name: 'Phụ kiện & Tai nghe', brand_name: 'Sony', status: 'ACTIVE', created_at: '2026-11-20 10:00:00', updated_at: '2026-11-21 10:00:00',
   },
 ];
 
@@ -211,8 +176,6 @@ function CellphoneSProductDetail() {
     return DB_PRODUCTS.filter((p) => p.id !== product.id);
   }, [product]);
 
-  // State người dùng chọn
-  const [selectedColor, setSelectedColor] = useState(product.colors[0]?.name || 'Tiêu chuẩn');
   const [addedToast, setAddedToast] = useState(false);
 
   const handleAddToCart = () => {
@@ -220,7 +183,7 @@ function CellphoneSProductDetail() {
       router.push('/login');
       return;
     }
-    addToCart(product, selectedColor);
+    addToCart(product);
     setAddedToast(true);
     setTimeout(() => setAddedToast(false), 3000);
   };
@@ -253,7 +216,7 @@ function CellphoneSProductDetail() {
         <div className="position-fixed top-0 start-50 translate-middle-x mt-4 z-3">
           <div className="alert alert-success shadow-lg border-0 d-flex align-items-center gap-2 py-2 px-4 rounded-pill">
             <i className="bi bi-check-circle-fill fs-5 text-success"></i>
-            <div>Đã thêm <strong>{product.name}</strong> ({selectedColor}) vào giỏ hàng!</div>
+            <div>Đã thêm <strong>{product.name}</strong> vào giỏ hàng!</div>
           </div>
         </div>
       )}
@@ -356,7 +319,7 @@ function CellphoneSProductDetail() {
               </div>
             </div>
 
-            {/* CỘT PHẢI: ĐÚNG 1 GIÁ DUY NHẤT THEO DATABASE, CHỌN MÀU SẮC, ĐẶT MUA */}
+            {/* CỘT PHẢI: ĐÚNG 1 GIÁ DUY NHẤT THEO DATABASE, ĐẶT MUA */}
             <div className="col-12 col-lg-7">
               <div className="bg-white p-3 rounded-3 shadow-sm border">
                 

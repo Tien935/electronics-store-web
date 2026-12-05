@@ -4,10 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { readCart, removeFromCart, updateCartQuantity } from '../lib/cart';
-import { createDemoOrder, DEMO_ORDERS, DEMO_VOUCHERS, isFirstOrderEligible, loadDemoOrderData, PAYMENT_METHOD_LABELS } from '../lib/demo-orders';
-import { getDistrictsByProvinceCode, getProvinces, getWardsByDistrictCode } from 'vn-local-divisions/legacy';
-import SearchableAddressSelect from '../../components/SearchableAddressSelect';
-import { loadCustomerAddress, saveCustomerAddress } from '../lib/customer-address';
+import { DEMO_ORDERS, DEMO_VOUCHERS, isFirstOrderEligible, loadDemoOrderData } from '../lib/demo-orders';
 import StoreHeader from '../../components/StoreHeader';
 import StoreFooter from '../../components/StoreFooter';
 
@@ -30,10 +27,6 @@ export default function CartPage() {
   const [selectedKeys, setSelectedKeys] = useState([]);
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState(null);
-  const [showCheckout, setShowCheckout] = useState(false);
-  const [checkoutAddress, setCheckoutAddress] = useState({ provinceCode: '', districtCode: '', wardCode: '', street: '' });
-  const [paymentMethod, setPaymentMethod] = useState('COD');
-  const [note, setNote] = useState('');
   const [voucherInput, setVoucherInput] = useState('');
   const [appliedVoucher, setAppliedVoucher] = useState(null);
   const [voucherError, setVoucherError] = useState('');
@@ -43,7 +36,6 @@ export default function CartPage() {
   const [manualVoucherChoice, setManualVoucherChoice] = useState(false);
   const [orders, setOrders] = useState(DEMO_ORDERS);
   const [vouchers, setVouchers] = useState(DEMO_VOUCHERS);
-  const [checkoutError, setCheckoutError] = useState('');
 
   useEffect(() => {
     const refresh = () => {
@@ -164,28 +156,8 @@ export default function CartPage() {
   const openCheckout = () => {
     if (!selectedItems.length) return;
     if (!user) { router.push('/login'); return; }
-    const savedAddress = loadCustomerAddress(user);
-    const province = savedAddress && getProvinces().find((item) => item.code === savedAddress.provinceCode || item.name === savedAddress.province || item.shortName === savedAddress.province);
-    const district = province && getDistrictsByProvinceCode(province.code).find((item) => item.code === savedAddress.districtCode || item.name === savedAddress.district || item.shortName === savedAddress.district);
-    const ward = district && getWardsByDistrictCode(district.code).find((item) => item.code === savedAddress.wardCode || item.name === savedAddress.ward || item.shortName === savedAddress.ward);
-    setCheckoutAddress({ provinceCode: savedAddress?.provinceCode || province?.code || '', districtCode: savedAddress?.districtCode || district?.code || '', wardCode: savedAddress?.wardCode || ward?.code || '', street: savedAddress?.street || '' });
-    setCheckoutError(''); setShowCheckout(true);
-  };
-
-  const submitOrder = (event) => {
-    event.preventDefault();
-    if (!user?.id) { setCheckoutError('Tài khoản chưa có mã người dùng hợp lệ.'); return; }
-    const province = getProvinces().find((item) => item.code === checkoutAddress.provinceCode);
-    const district = getDistrictsByProvinceCode(checkoutAddress.provinceCode).find((item) => item.code === checkoutAddress.districtCode);
-    const ward = getWardsByDistrictCode(checkoutAddress.districtCode).find((item) => item.code === checkoutAddress.wardCode);
-    if (!province || !district || !ward || !checkoutAddress.street.trim()) { setCheckoutError('Vui lòng nhập đầy đủ địa chỉ giao hàng.'); return; }
-    const shippingAddress = [checkoutAddress.street.trim(), ward.name, district.name, province.name].join(', ');
-    if (shippingAddress.length > 255) { setCheckoutError('Địa chỉ giao hàng không được vượt quá 255 ký tự.'); return; }
-    saveCustomerAddress(user, { recipient: user.full_name || user.fullName || user.name || '', phone: user.phone || '', province: province.name, district: district.name, ward: ward.name, provinceCode: province.code, districtCode: district.code, wardCode: ward.code, street: checkoutAddress.street.trim() });
-    const order = createDemoOrder({ user, cartItems: selectedItems, shippingAddress, paymentMethod, voucherCode: appliedVoucher?.code || '', note });
-    selectedItems.forEach((item) => removeFromCart(item.key));
-    setItems(readCart()); setSelectedKeys([]); setAppliedVoucher(null); setVoucherInput(''); setShowCheckout(false);
-    router.push(`/account?section=orders&order_id=${order.id}`);
+    sessionStorage.setItem('techmart-checkout-draft', JSON.stringify({ selectedKeys, voucherCode: appliedVoucher?.code || '' }));
+    router.push('/checkout');
   };
 
   return (
@@ -224,7 +196,7 @@ export default function CartPage() {
                       <img src={item.image_url} alt={item.name} width="86" height="86" className="rounded border p-1" style={{ objectFit: 'contain', flexShrink: 0 }} />
                       <div className="flex-grow-1 min-width-0">
                         <div className="d-flex justify-content-between align-items-start gap-2">
-                          <div><h2 className="h6 fw-bold mb-1">{item.name}</h2><div className="text-secondary small">Phân loại: {item.color || 'Mặc định'}</div></div>
+                          <div><h2 className="h6 fw-bold mb-1">{item.name}</h2></div>
                           <button type="button" className="btn btn-sm text-secondary" onClick={() => deleteItem(item)} aria-label={`Xóa ${item.name}`} title="Xóa sản phẩm"><i className="bi bi-trash3" /></button>
                         </div>
                         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-3">
@@ -427,21 +399,6 @@ export default function CartPage() {
         );
       })()}
 
-      {showCheckout && <div className="modal d-block" role="dialog" aria-modal="true" style={{ background: 'rgba(0,0,0,.5)', zIndex: 1080 }} onClick={() => setShowCheckout(false)}><div className="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable" onClick={(event) => event.stopPropagation()}><form className="modal-content border-0 rounded-4" onSubmit={submitOrder}>
-        <div className="modal-header"><div><h2 className="h5 modal-title fw-bold">Thông tin đặt hàng</h2><small className="text-muted">Địa chỉ này sẽ được lưu vào thông tin cá nhân của bạn.</small></div><button type="button" className="btn-close" onClick={() => setShowCheckout(false)} aria-label="Đóng" /></div>
-        <div className="modal-body"><div className="mb-3"><label className="form-label fw-semibold">Người đặt</label><div className="form-control bg-light">{user?.full_name || user?.fullName || user?.name} · {user?.phone || user?.email}</div></div>
-          <div className="row g-3 mb-3">
-            <SearchableAddressSelect id="checkout-province" label="Tỉnh / Thành phố" placeholder="Chọn tỉnh / thành phố" searchPlaceholder="Tìm tỉnh / thành phố..." value={checkoutAddress.provinceCode} options={getProvinces()} onChange={(provinceCode) => setCheckoutAddress((current) => ({ ...current, provinceCode, districtCode: '', wardCode: '' }))} />
-            <SearchableAddressSelect id="checkout-district" label="Quận / Huyện" placeholder="Chọn quận / huyện" searchPlaceholder="Tìm quận / huyện..." value={checkoutAddress.districtCode} options={getDistrictsByProvinceCode(checkoutAddress.provinceCode)} disabled={!checkoutAddress.provinceCode} onChange={(districtCode) => setCheckoutAddress((current) => ({ ...current, districtCode, wardCode: '' }))} />
-            <SearchableAddressSelect id="checkout-ward" label="Phường / Xã" placeholder="Chọn phường / xã" searchPlaceholder="Tìm phường / xã..." value={checkoutAddress.wardCode} options={getWardsByDistrictCode(checkoutAddress.districtCode)} disabled={!checkoutAddress.districtCode} onChange={(wardCode) => setCheckoutAddress((current) => ({ ...current, wardCode }))} />
-            <div className="col-md-6"><label htmlFor="shipping-address" className="form-label fw-semibold">Địa chỉ cụ thể <span className="text-danger">*</span></label><input id="shipping-address" className="form-control" maxLength="180" required value={checkoutAddress.street} onChange={(event) => setCheckoutAddress((current) => ({ ...current, street: event.target.value }))} placeholder="Số nhà, tên đường..." /></div>
-          </div>
-          <div className="mb-3"><label htmlFor="payment-method" className="form-label fw-semibold">Phương thức thanh toán</label><select id="payment-method" className="form-select" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>{Object.entries(PAYMENT_METHOD_LABELS).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></div>
-          <div className="mb-3"><label htmlFor="order-note" className="form-label fw-semibold">Ghi chú</label><textarea id="order-note" className="form-control" rows="2" maxLength="500" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ghi chú cho đơn hàng (không bắt buộc)" /></div>
-          {checkoutError && <div className="alert alert-danger py-2">{checkoutError}</div>}
-          <div className="d-flex justify-content-between"><span>Tổng tiền hàng</span><strong>{formatPrice(selectedTotal)}</strong></div><div className="d-flex justify-content-between text-success"><span>Giảm giá</span><strong>− {formatPrice(calculatedDiscount)}</strong></div><div className="d-flex justify-content-between border-top mt-2 pt-2 fw-bold"><span>Thành tiền</span><strong className="text-danger">{formatPrice(finalTotal)}</strong></div>
-        </div><div className="modal-footer"><button type="button" className="btn btn-outline-secondary rounded-pill" onClick={() => setShowCheckout(false)}>Quay lại</button><button type="submit" className="btn btn-danger rounded-pill px-4">Tạo đơn hàng</button></div>
-      </form></div></div>}
     </main>
     <StoreFooter />
     </>

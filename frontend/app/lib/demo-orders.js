@@ -1,8 +1,8 @@
 // Frontend demo fixture based on the Order Service schema.
 export const DEMO_ORDERS = [
-  { id: 1, order_code: 'ORD-20261114-001', user_id: 1, customer_name: 'Đỗ Đức Tiền', customer_phone: '0987654321', customer_email: 'tien.do@techmart.vn', shipping_address: '79B Kim Ngưu, Thanh Lương, Hai Bà Trưng, Hà Nội', branch_id: 1, branch_name: 'FPT Shop 79B Kim Ngưu', status: 'DELIVERED', payment_method: 'COD', payment_status: 'PAID', voucher_code: 'GIAM10', total_amount: 34990000, discount_amount: 1000000, final_amount: 33990000, note: 'Giao giờ hành chính, gọi trước khi giao', created_at: '2026-11-14T09:15:00', updated_at: '2026-11-14T17:00:00' },
-  { id: 2, order_code: 'ORD-20261114-002', user_id: 2, customer_name: 'Cao Đình Long', customer_phone: '0912345678', customer_email: 'long.cao@techmart.vn', shipping_address: '216 Thái Hà, Đống Đa, Hà Nội', branch_id: 2, branch_name: 'FPT Shop 216 Thái Hà', status: 'CONFIRMED', payment_method: 'VNPAY', payment_status: 'PAID', voucher_code: 'CHAOBANMOI', total_amount: 29990000, discount_amount: 500000, final_amount: 29490000, note: 'Khách đến nhận máy trực tiếp tại quầy', created_at: '2026-11-14T10:42:00', updated_at: '2026-11-14T11:10:00' },
-  { id: 3, order_code: 'ORD-20261114-003', user_id: 3, customer_name: 'Võ Xuân Quang', customer_phone: '0977889900', customer_email: 'quang.vo@techmart.vn', shipping_address: '378 Cầu Giấy, Dịch Vọng, Cầu Giấy, Hà Nội', branch_id: 3, branch_name: 'FPT Shop 378 Cầu Giấy', status: 'PENDING', payment_method: 'COD', payment_status: 'UNPAID', voucher_code: null, total_amount: 27990000, discount_amount: 0, final_amount: 27990000, note: 'Đơn hàng mới tạo, đang chờ xác nhận', created_at: '2026-11-14T12:00:00', updated_at: '2026-11-14T12:00:00' },
+  { id: 1, order_code: 'ORD-20261114-001', user_id: 1, customer_name: 'Đỗ Đức Tiền', customer_phone: '0987654321', customer_email: 'tien.do@techmart.vn', shipping_address: '79B Kim Ngưu, Thanh Lương, Hai Bà Trưng, Hà Nội', status: 'DELIVERED', payment_method: 'COD', payment_status: 'PAID', voucher_code: 'GIAM10', total_amount: 34990000, discount_amount: 1000000, final_amount: 33990000, note: 'Giao giờ hành chính, gọi trước khi giao', created_at: '2026-11-14T09:15:00', updated_at: '2026-11-14T17:00:00' },
+  { id: 2, order_code: 'ORD-20261114-002', user_id: 2, customer_name: 'Cao Đình Long', customer_phone: '0912345678', customer_email: 'long.cao@techmart.vn', shipping_address: '216 Thái Hà, Đống Đa, Hà Nội', status: 'CONFIRMED', payment_method: 'VNPAY', payment_status: 'PAID', voucher_code: 'CHAOBANMOI', total_amount: 29990000, discount_amount: 500000, final_amount: 29490000, note: 'Khách đến nhận máy trực tiếp tại quầy', created_at: '2026-11-14T10:42:00', updated_at: '2026-11-14T11:10:00' },
+  { id: 3, order_code: 'ORD-20261114-003', user_id: 3, customer_name: 'Võ Xuân Quang', customer_phone: '0977889900', customer_email: 'quang.vo@techmart.vn', shipping_address: '378 Cầu Giấy, Dịch Vọng, Cầu Giấy, Hà Nội', status: 'PENDING', payment_method: 'COD', payment_status: 'UNPAID', voucher_code: null, total_amount: 27990000, discount_amount: 0, final_amount: 27990000, note: 'Đơn hàng mới tạo, đang chờ xác nhận', created_at: '2026-11-14T12:00:00', updated_at: '2026-11-14T12:00:00' },
 ];
 
 export const DEMO_ORDER_ITEMS = [
@@ -40,7 +40,7 @@ export const ORDER_STATUS_BADGES = {
   DELIVERED: 'bg-success-subtle text-success', CANCELLED: 'bg-danger-subtle text-danger', REFUNDED: 'bg-secondary-subtle text-secondary',
 };
 export const PAYMENT_STATUS_LABELS = { UNPAID: 'Chưa thanh toán', PAID: 'Đã thanh toán', REFUNDED: 'Đã hoàn tiền' };
-export const PAYMENT_METHOD_LABELS = { COD: 'Thanh toán khi nhận hàng', VNPAY: 'VNPay', MOMO: 'MoMo' };
+export const PAYMENT_METHOD_LABELS = { COD: 'Thanh toán khi nhận hàng', QR: 'Thanh toán qua mã QR', VNPAY: 'VNPay', MOMO: 'MoMo' };
 export const getOrderItems = (orderId) => DEMO_ORDER_ITEMS.filter((item) => item.order_id === orderId);
 export const getOrderHistory = (orderId) => DEMO_ORDER_STATUS_HISTORY.filter((item) => item.order_id === orderId);
 export const getVoucherByCode = (code) => DEMO_VOUCHERS.find((voucher) => voucher.code === code) || null;
@@ -59,7 +59,8 @@ export const loadDemoOrderData = () => {
     if (saved && Array.isArray(saved.orders) && Array.isArray(saved.items) && Array.isArray(saved.history) && Array.isArray(saved.vouchers)) {
       const existingCodes = new Set(saved.vouchers.map((v) => v.code));
       const mergedVouchers = [...saved.vouchers, ...DEMO_VOUCHERS.filter((v) => !existingCodes.has(v.code))];
-      return { ...saved, vouchers: mergedVouchers };
+      const orders = saved.orders.map(({ branch_id, branch_name, ...order }) => order);
+      return { ...saved, orders, vouchers: mergedVouchers };
     }
   } catch { /* Use the schema-aligned fixtures below if local data is invalid. */ }
   return { orders: DEMO_ORDERS, items: DEMO_ORDER_ITEMS, history: DEMO_ORDER_STATUS_HISTORY, vouchers: DEMO_VOUCHERS };
@@ -71,7 +72,7 @@ export const saveDemoOrderData = (data) => {
   window.dispatchEvent(new Event('orders-updated'));
 };
 
-export const createDemoOrder = ({ user, cartItems, shippingAddress, paymentMethod, voucherCode, note }) => {
+export const createDemoOrder = ({ user, cartItems, shippingAddress, paymentMethod, voucherCode, note, recipientName, recipientPhone, recipientEmail }) => {
   const data = loadDemoOrderData();
   const now = new Date().toISOString();
   const totalAmount = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -87,8 +88,8 @@ export const createDemoOrder = ({ user, cartItems, shippingAddress, paymentMetho
   const orderCode = `ORD-${now.slice(0, 10).replaceAll('-', '')}-${String(orderId).padStart(3, '0')}`;
   const order = {
     id: orderId, order_code: orderCode, user_id: Number(user.id),
-    customer_name: user.full_name || user.fullName || user.name || '', customer_phone: user.phone || '', customer_email: user.email || null,
-    shipping_address: shippingAddress.trim(), branch_id: null, branch_name: null,
+    customer_name: recipientName || user.full_name || user.fullName || user.name || '', customer_phone: recipientPhone || user.phone || '', customer_email: recipientEmail !== undefined ? recipientEmail || null : user.email || null,
+    shipping_address: shippingAddress.trim(),
     status: 'PENDING', payment_method: paymentMethod, payment_status: 'UNPAID', voucher_code: discountAmount ? normalizedCode : null,
     total_amount: totalAmount, discount_amount: discountAmount, final_amount: Math.max(totalAmount - discountAmount, 0), note: note.trim() || null,
     created_at: now, updated_at: now,
@@ -96,7 +97,7 @@ export const createDemoOrder = ({ user, cartItems, shippingAddress, paymentMetho
   const newItems = cartItems.map((item, index) => ({
     id: Math.max(0, ...data.items.map((entry) => entry.id)) + index + 1, order_id: orderId,
     product_id: Number(item.id), sku: item.sku, product_name: item.name, product_image: item.image_url || null,
-    variant_name: item.color || null, imei: null, unit_price: Number(item.price), quantity: Number(item.quantity), total_price: Number(item.price) * Number(item.quantity),
+    variant_name: null, imei: null, unit_price: Number(item.price), quantity: Number(item.quantity), total_price: Number(item.price) * Number(item.quantity),
   }));
   const historyEntry = { id: Math.max(0, ...data.history.map((entry) => entry.id)) + 1, order_id: orderId, previous_status: null, current_status: 'PENDING', action_event: 'CREATE_ORDER', reason: 'Tạo đơn hàng từ giao diện demo', changed_by: 'CUSTOMER', created_at: now };
   const vouchers = data.vouchers.map((item) => item.code === order.voucher_code ? { ...item, used_count: item.used_count + 1 } : item);
