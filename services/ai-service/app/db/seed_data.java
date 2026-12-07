@@ -4,9 +4,6 @@ import app.config;
 import app.models.schemas;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,29 +14,35 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * Đọc data/phones_spec.json -> embedding -> nạp vào ChromaDB.
- *
- * Chạy: java app.db.seed_data          (thêm/cập nhật)
- *       java app.db.seed_data --reset  (xoá collection rồi nạp lại)
+ * Đọc sản phẩm từ MySQL (electronics_catalog_db) / catalog-service (:8082) / phones_spec.json
+ * -> embedding -> nạp vào ChromaDB.
  */
 public class seed_data {
 
-    public static String phone_to_document(schemas.ProductSpec p) {
+    public static String phone_to_document(schemas.ProductSpec p, String description) {
         NumberFormat nf = NumberFormat.getIntegerInstance(Locale.US);
         String priceStr = nf.format(p.price_vnd);
-        String storageStr = p.storage_gb.stream()
-                .map(String::valueOf)
-                .collect(Collectors.joining(", "));
-        String prosStr = String.join("; ", p.pros);
-        String consStr = String.join("; ", p.cons);
-
-        return p.name + " (" + p.brand + "). Giá tham khảo " + priceStr + " VND. "
-                + "Hệ điều hành: " + p.os + ". Chip: " + p.chipset + ". RAM " + p.ram_gb + "GB. "
-                + "Bộ nhớ: " + storageStr + "GB. "
-                + "Màn hình: " + p.display + ". Camera: " + p.camera + ". "
-                + "Pin " + p.battery_mah + "mAh, " + p.charging + ". "
-                + "Ưu điểm: " + prosStr + ". Nhược điểm: " + consStr + ". "
-                + "Tóm tắt: " + p.summary;
+        StringBuilder sb = new StringBuilder();
+        sb.append(p.name);
+        if (!p.brand.isEmpty()) {
+            sb.append(" (").append(p.brand).append(")");
+        }
+        sb.append(". Giá niêm yết ").append(priceStr).append(" VND. ");
+        if (!p.os.isEmpty()) sb.append("Hệ điều hành: ").append(p.os).append(". ");
+        if (!p.chipset.isEmpty()) sb.append("Chip: ").append(p.chipset).append(". ");
+        if (p.ram_gb > 0) sb.append("RAM ").append(p.ram_gb).append("GB. ");
+        if (!p.storage_gb.isEmpty()) {
+            String storageStr = p.storage_gb.stream().map(String::valueOf).collect(Collectors.joining(", "));
+            sb.append("Bộ nhớ: ").append(storageStr).append("GB. ");
+        }
+        if (!p.display.isEmpty()) sb.append("Màn hình: ").append(p.display).append(". ");
+        if (!p.camera.isEmpty()) sb.append("Camera: ").append(p.camera).append(". ");
+        if (p.battery_mah > 0) sb.append("Pin ").append(p.battery_mah).append("mAh, ").append(p.charging).append(". ");
+        if (!p.pros.isEmpty()) sb.append("Ưu điểm: ").append(String.join("; ", p.pros)).append(". ");
+        if (!p.cons.isEmpty()) sb.append("Nhược điểm: ").append(String.join("; ", p.cons)).append(". ");
+        String summaryText = (description != null && !description.isBlank()) ? description : p.summary;
+        if (!summaryText.isEmpty()) sb.append("Mô tả: ").append(summaryText);
+        return sb.toString().trim();
     }
 
     public static int seed(boolean reset) throws IOException {
@@ -50,31 +53,40 @@ public class seed_data {
             }
         }
 
-        String rawJson = Files.readString(Path.of(config.settings.PHONES_SPEC_PATH), StandardCharsets.UTF_8);
-        List<Map<String, Object>> items = schemas.Json.parseObjectList(rawJson);
-
-        List<schemas.ProductSpec> phones = new ArrayList<>();
-        for (Map<String, Object> item : items) {
-            phones.add(schemas.ProductSpec.fromMap(item));
+        database_client.invalidateCatalogCache();
+        List<Map<String, Object>> items = database_client.loadAllProducts();
+        if (items.isEmpty()) {
+            return 0;
         }
 
         List<String> ids = new ArrayList<>();
         List<String> docs = new ArrayList<>();
         List<Map<String, Object>> metadatas = new ArrayList<>();
 
-        for (schemas.ProductSpec p : phones) {
+        for (Map<String, Object> item : items) {
+            schemas.ProductSpec p = schemas.ProductSpec.fromMap(item);
             ids.add(p.id);
-            docs.add(phone_to_document(p));
+            docs.add(phone_to_document(p, schemas.nonNullStr(item.get("description"))));
+
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("name", p.name);
             meta.put("brand", p.brand);
             meta.put("price_vnd", p.price_vnd);
+            if (item.get("product_id") != null) {
+                meta.put("product_id", item.get("product_id"));
+            }
+            if (!schemas.nonNullStr(item.get("sku")).isEmpty()) {
+                meta.put("sku", schemas.nonNullStr(item.get("sku")));
+            }
+            if (!schemas.nonNullStr(item.get("image_url")).isEmpty()) {
+                meta.put("image_url", schemas.nonNullStr(item.get("image_url")));
+            }
             metadatas.add(meta);
         }
 
         List<List<Double>> vectors = chromadb_client.embed_documents(docs);
         chromadb_client.get_collection().upsert(ids, docs, vectors, metadatas);
-        return phones.size();
+        return items.size();
     }
 
     public static void main(String[] args) throws IOException {

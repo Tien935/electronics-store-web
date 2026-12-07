@@ -4,6 +4,7 @@ import app.api.v1.advisor;
 import app.api.v1.chat;
 import app.core.tools;
 import app.db.chromadb_client;
+import app.db.database_client;
 import app.db.seed_data;
 import app.models.schemas;
 import com.sun.net.httpserver.Headers;
@@ -30,6 +31,12 @@ public class main {
     private static final Pattern ORIGIN_REGEX = Pattern.compile("^https?://(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(:\\d+)?$");
 
     public static void main(String[] args) throws IOException {
+        if (database_client.ensureAiSchema()) {
+            log.info("Kết nối MySQL thành công (catalog/inventory/ai)");
+        } else {
+            log.warning("MySQL chưa sẵn sàng; AI Service chạy với catalog-service/fallback nội bộ");
+        }
+
         // Tự động nạp dữ liệu tri thức vào ChromaDB lần đầu
         try {
             chromadb_client.ChromaCollection col = chromadb_client.get_collection();
@@ -68,6 +75,14 @@ public class main {
             // 1. Khớp đường dẫn tiêu chuẩn (/api/v1), Gateway (/api/ai) và trực tiếp (/)
             if ("GET".equals(method) && matchesAny(path, "/api/v1/chat/welcome", "/api/ai/chat/welcome", "/chat/welcome")) {
                 chat.chat_welcome(exchange);
+                return;
+            }
+            if ("GET".equals(method) && matchesAny(path, "/api/v1/chat/history", "/api/ai/chat/history", "/chat/history")) {
+                chat.chat_history(exchange);
+                return;
+            }
+            if ("POST".equals(method) && matchesAny(path, "/api/v1/chat/reset", "/api/ai/chat/reset", "/chat/reset")) {
+                chat.chat_reset(exchange);
                 return;
             }
             if ("POST".equals(method) && matchesAny(path, "/api/v1/chat/stream", "/api/ai/chat/stream", "/chat/stream")) {
@@ -130,6 +145,7 @@ public class main {
         body.put("status", "ok");
         body.put("service", "ai-service");
         body.put("port", config.settings.PORT);
+        body.put("database_connected", database_client.isDatabaseReachable());
         body.put("mode", "standalone_resilient");
         body.put("ports_connected", portsConnected);
         sendJson(exchange, 200, body);

@@ -2,6 +2,7 @@ package app.core;
 
 import app.config;
 import app.db.chromadb_client;
+import app.db.database_client;
 import app.models.schemas;
 
 import java.io.IOException;
@@ -132,15 +133,7 @@ public class advisor {
     }
 
     public static List<Map<String, Object>> _load_all_phones_raw() {
-        Path path = Path.of(config.settings.PHONES_SPEC_PATH);
-        if (!Files.exists(path)) {
-            return Collections.emptyList();
-        }
-        try {
-            return schemas.Json.parseObjectList(Files.readString(path, StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            return Collections.emptyList();
-        }
+        return database_client.loadAllProducts();
     }
 
     @SuppressWarnings("unchecked")
@@ -291,6 +284,15 @@ public class advisor {
         meta.put("name", p.get("name"));
         meta.put("price_vnd", price);
         meta.put("brand", p.get("brand"));
+        if (p.get("product_id") != null) {
+            meta.put("product_id", p.get("product_id"));
+        }
+        if (!schemas.nonNullStr(p.get("sku")).isEmpty()) {
+            meta.put("sku", schemas.nonNullStr(p.get("sku")));
+        }
+        if (!schemas.nonNullStr(p.get("image_url")).isEmpty()) {
+            meta.put("image_url", schemas.nonNullStr(p.get("image_url")));
+        }
 
         Map<String, Object> entry = new LinkedHashMap<>();
         entry.put("id", p.get("id"));
@@ -385,23 +387,12 @@ public class advisor {
         return result;
     }
 
-    @SuppressWarnings("unchecked")
-    private static CompletableFuture<List<String>> _stock(String name) {
-        return tools.check_inventory(name).handle((r, ex) -> {
-            if (ex == null && r != null) {
-                if (r.get("available_branches") instanceof Map<?, ?>) {
-                    Map<?, ?> branches = (Map<?, ?>) r.get("available_branches");
-                    List<String> out = new ArrayList<>();
-                    for (Object k : branches.keySet()) {
-                        out.add(String.valueOf(k));
-                    }
-                    return out;
-                }
-                if (r.containsKey("branch")) {
-                    return List.of(String.valueOf(r.get("branch")));
-                }
+    private static CompletableFuture<Boolean> _inStock(String name) {
+        return tools.check_availability(name).handle((r, ex) -> {
+            if (ex == null && r != null && r.get("in_stock") instanceof Boolean) {
+                return (Boolean) r.get("in_stock");
             }
-            return List.of("Hà Nội - Cầu Giấy", "TP.HCM - Quận 1");
+            return true;
         });
     }
 
@@ -423,35 +414,37 @@ public class advisor {
         String brandLabel = "apple".equals(brand) ? "iPhone" : "Android";
 
         return CompletableFuture.supplyAsync(() -> {
-            String queryText = chosen.get("usage").get("label") + ". Ưu tiên " + chosen.get("priority").get("label") + ".";
-            List<Double> vec = chromadb_client.embed_query(queryText).join();
-
             List<Map<String, Object>> candidates = Collections.emptyList();
             List<String> notes = new ArrayList<>();
             Set<String> seen = new HashSet<>();
 
-            if (vec != null && !vec.isEmpty()) {
-                Object[][] attempts = new Object[][]{
-                        {true, true, null},
-                        {true, false, "Chưa có máy " + brandLabel + " đúng tầm giá nên mình mở rộng sang hãng khác."},
-                        {false, true, "Chưa có máy đúng tầm giá nên mình gợi ý các máy " + brandLabel + " sát nhất."},
-                        {false, false, "Chưa có máy đúng tầm giá nên mình gợi ý các máy sát nhu cầu nhất."}
-                };
-                for (Object[] attempt : attempts) {
-                    boolean useBudget = (Boolean) attempt[0];
-                    boolean useBrand = (Boolean) attempt[1];
-                    String note = (String) attempt[2];
-                    Map<String, Object> where = build_where(budget, brand, useBudget, useBrand);
-                    String key = schemas.Json.stringify(where);
-                    if (!seen.add(key)) {
-                        continue;
-                    }
-                    candidates = _query(vec, where);
-                    if (!candidates.isEmpty()) {
-                        if (note != null) {
-                            notes.add(note);
+            if (!database_client.isUsingDatabaseCatalog()) {
+                String queryText = chosen.get("usage").get("label") + ". Ưu tiên " + chosen.get("priority").get("label") + ".";
+                List<Double> vec = chromadb_client.embed_query(queryText).join();
+
+                if (vec != null && !vec.isEmpty()) {
+                    Object[][] attempts = new Object[][]{
+                            {true, true, null},
+                            {true, false, "Chưa có máy " + brandLabel + " đúng tầm giá nên mình mở rộng sang hãng khác."},
+                            {false, true, "Chưa có máy đúng tầm giá nên mình gợi ý các máy " + brandLabel + " sát nhất."},
+                            {false, false, "Chưa có máy đúng tầm giá nên mình gợi ý các máy sát nhu cầu nhất."}
+                    };
+                    for (Object[] attempt : attempts) {
+                        boolean useBudget = (Boolean) attempt[0];
+                        boolean useBrand = (Boolean) attempt[1];
+                        String note = (String) attempt[2];
+                        Map<String, Object> where = build_where(budget, brand, useBudget, useBrand);
+                        String key = schemas.Json.stringify(where);
+                        if (!seen.add(key)) {
+                            continue;
                         }
-                        break;
+                        candidates = _query(vec, where);
+                        if (!candidates.isEmpty()) {
+                            if (note != null) {
+                                notes.add(note);
+                            }
+                            break;
+                        }
                     }
                 }
             }
@@ -537,10 +530,10 @@ public class advisor {
                         + ", TECH-MART đã chọn lọc " + picks.size() + " mẫu máy tối ưu nhất dành cho bạn.";
             }
 
-            List<CompletableFuture<List<String>>> stockFutures = new ArrayList<>();
+            List<CompletableFuture<Boolean>> stockFutures = new ArrayList<>();
             for (Pick p : picks) {
                 Map<String, Object> meta = (Map<String, Object>) byId.get(p.id).get("meta");
-                stockFutures.add(_stock(schemas.nonNullStr(meta.get("name"))));
+                stockFutures.add(_inStock(schemas.nonNullStr(meta.get("name"))));
             }
             CompletableFuture.allOf(stockFutures.toArray(new CompletableFuture[0])).join();
 
@@ -548,15 +541,37 @@ public class advisor {
             for (int i = 0; i < picks.size(); i++) {
                 Pick p = picks.get(i);
                 Map<String, Object> meta = (Map<String, Object>) byId.get(p.id).get("meta");
-                List<String> branches = stockFutures.get(i).join();
+                String prodName = schemas.nonNullStr(meta.get("name"));
+                Map<String, Object> dbMatch = meta.get("product_id") == null
+                        ? database_client.findProductByQuery(prodName)
+                        : null;
+
+                String resolvedId = (dbMatch != null && dbMatch.get("id") != null)
+                        ? String.valueOf(dbMatch.get("id"))
+                        : p.id;
+                Object rawPid = meta.get("product_id") != null
+                        ? meta.get("product_id")
+                        : (dbMatch != null ? dbMatch.get("product_id") : null);
+                Long productId = rawPid instanceof Number ? ((Number) rawPid).longValue() : null;
+                String sku = meta.get("sku") != null
+                        ? schemas.nonNullStr(meta.get("sku"))
+                        : (dbMatch != null ? schemas.nonNullStr(dbMatch.get("sku")) : null);
+                String imageUrl = meta.get("image_url") != null
+                        ? schemas.nonNullStr(meta.get("image_url"))
+                        : (dbMatch != null ? schemas.nonNullStr(dbMatch.get("image_url")) : null);
+
+                boolean inStock = stockFutures.get(i).join();
                 recs.add(new schemas.Recommendation(
-                        p.id,
-                        schemas.nonNullStr(meta.get("name")),
+                        resolvedId,
+                        productId,
+                        sku,
+                        imageUrl,
+                        prodName,
                         schemas.asInt(meta.get("price_vnd")),
                         p.reason,
                         p.match_points,
                         p.caution,
-                        branches
+                        inStock
                 ));
             }
             return new schemas.AdvisorResponse(summary, recs, notes, profile);
@@ -579,6 +594,8 @@ public class advisor {
 
     public static CompletableFuture<Void> save_feedback(schemas.FeedbackRequest fb) {
         return CompletableFuture.runAsync(() -> {
+            database_client.saveAdvisorFeedback(fb);
+
             Map<String, Object> record = new LinkedHashMap<>();
             record.put("ts", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
             record.putAll(fb.toMap());

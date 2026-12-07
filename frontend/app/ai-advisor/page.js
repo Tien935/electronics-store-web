@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import BrandLogo from "../../components/BrandLogo";
 import { getQuestions, recommend, sendFeedback } from "@/lib/advisor-api";
+import {
+  fetchCatalogProducts,
+  getProductDetailHref,
+  resolveCatalogProduct,
+} from "@/lib/product-link";
 import { useChat } from "@/hooks/useChat";
 import styles from "./page.module.css";
 
@@ -36,6 +42,7 @@ export default function AiAdvisorPage() {
   const [error, setError] = useState("");
   const [votes, setVotes] = useState({}); // { productId: "like" | "dislike" }
   const [input, setInput] = useState("");
+  const [dbProducts, setDbProducts] = useState([]);
 
   // Ngữ cảnh gửi kèm khi khách hỏi tiếp: nhu cầu đã chọn + máy đã gợi ý
   const seedHistory = useMemo(() => {
@@ -47,7 +54,9 @@ export default function AiAdvisorPage() {
     ];
   }, [result]);
 
-  const chat = useChat(seedHistory);
+  const chat = useChat(seedHistory, {
+    storageKey: "techmart_advisor_chat_session",
+  });
 
   function loadQuestions() {
     getQuestions()
@@ -64,17 +73,23 @@ export default function AiAdvisorPage() {
 
   useEffect(() => {
     let active = true;
-    getQuestions()
-      .then((d) => {
-        if (!active) return;
-        setQuestions(d.questions || []);
-      })
-      .catch((e) => {
-        if (!active) return;
-        setError(e.message || "Không thể tải bộ câu hỏi tư vấn");
+    const ctrl = new AbortController();
+    Promise.allSettled([getQuestions(), fetchCatalogProducts(ctrl.signal)]).then(([qRes, pRes]) => {
+      if (!active) return;
+      if (qRes.status === "fulfilled") {
+        setQuestions(qRes.value.questions || []);
+      } else {
+        setError(qRes.reason?.message || "Không thể tải bộ câu hỏi tư vấn");
         setStage("error");
-      });
-    return () => { active = false; };
+      }
+      if (pRes.status === "fulfilled" && Array.isArray(pRes.value)) {
+        setDbProducts(pRes.value);
+      }
+    });
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
   }, []);
 
   const total = questions.length;
@@ -148,8 +163,8 @@ export default function AiAdvisorPage() {
         <div className={styles.heroSection}>
           <h1 className={styles.heroTitle}>Trợ Lý AI Tư Vấn Chọn Smartphone</h1>
           <p className={styles.heroDesc}>
-            Chỉ với 4 câu hỏi nhanh, công nghệ AI thông minh kết hợp Vector Database sẽ phân tích cấu hình, 
-            so sánh giá và kiểm tra tồn kho tại 150 chi nhánh để đề xuất chiếc máy lý tưởng nhất cho bạn.
+            Chỉ với 4 câu hỏi nhanh, công nghệ AI thông minh sẽ phân tích cấu hình, 
+            so sánh giá và kiểm tra tình trạng còn máy để đề xuất chiếc máy lý tưởng nhất cho bạn.
           </p>
         </div>
 
@@ -232,7 +247,7 @@ export default function AiAdvisorPage() {
               </div>
             </div>
             <h3>AI đang phân tích nhu cầu của bạn...</h3>
-            <p>Đang so sánh thông số kỹ thuật, giá bán và kiểm tra tồn kho tại 150 chi nhánh</p>
+            <p>Đang so sánh thông số kỹ thuật, giá bán và tình trạng còn máy</p>
           </div>
         )}
 
@@ -294,9 +309,12 @@ export default function AiAdvisorPage() {
 
             {/* Recommendations Grid */}
             <div className={styles.recommendationsList}>
-              {result.recommendations && result.recommendations.map((item, idx) => (
+              {result.recommendations && result.recommendations.map((rawItem, idx) => {
+                const item = resolveCatalogProduct(rawItem, dbProducts);
+                const detailHref = getProductDetailHref(item);
+                return (
                 <div
-                  key={item.id}
+                  key={item.id ?? idx}
                   className={`${styles.recCard} ${idx === 0 ? styles.topRecCard : ""}`}
                 >
                   {idx === 0 && (
@@ -346,20 +364,13 @@ export default function AiAdvisorPage() {
                     </div>
                   )}
 
-                  {/* In-stock branches */}
-                  {item.in_stock_branches && item.in_stock_branches.length > 0 && (
-                    <div className={styles.stockSection}>
-                      <span className={styles.stockLabel}>
-                        <i className="bi bi-geo-alt-fill text-danger me-1"></i>
-                        Sẵn hàng tại chi nhánh:
-                      </span>
-                      <div className={styles.branchChips}>
-                        {item.in_stock_branches.map((b, bIdx) => (
-                          <span key={bIdx} className={styles.branchChip}>{b}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  {/* Trạng thái Còn máy / Hết máy */}
+                  <div className={styles.stockSection}>
+                    <span className={item.in_stock === false ? styles.outOfStockBadge : styles.inStockBadge}>
+                      <i className={`bi ${item.in_stock === false ? "bi-x-circle-fill" : "bi-check-circle-fill"} me-1`}></i>
+                      {item.stock_status || (item.in_stock === false ? "Hết máy" : "Còn máy")}
+                    </span>
+                  </div>
 
                   {/* Actions & Feedback */}
                   <div className={styles.recFooter}>
@@ -383,16 +394,25 @@ export default function AiAdvisorPage() {
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => chat.send(`Tư vấn chi tiết cấu hình và chương trình khuyến mãi của ${item.name}`)}
-                      className={styles.askMoreBtn}
-                    >
-                      <i className="bi bi-chat-text-fill me-1"></i> Hỏi AI thêm về máy này
-                    </button>
+                    <div className={styles.recActions}>
+                      <Link
+                        href={detailHref}
+                        className={styles.viewDetailBtn}
+                      >
+                        <i className="bi bi-box-arrow-up-right me-1"></i> Xem sản phẩm
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => chat.send(`Tư vấn chi tiết cấu hình và chương trình khuyến mãi của ${item.name}`)}
+                        className={styles.askMoreBtn}
+                      >
+                        <i className="bi bi-chat-text-fill me-1"></i> Hỏi AI thêm về máy này
+                      </button>
+                    </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Restart quiz button */}
@@ -406,13 +426,30 @@ export default function AiAdvisorPage() {
             <div className={styles.followupCard}>
               <div className={styles.followupHeader}>
                 <i className="bi bi-robot text-danger fs-4 me-2"></i>
-                <div>
+                <div className="flex-grow-1">
                   <h3 className={styles.followupTitle}>Hỏi đáp chuyên sâu với Trợ lý AI</h3>
                   <p className={styles.followupSub}>
-                    Bạn có thể hỏi thêm về chính sách trả góp, so sánh camera, kiểm tra chi nhánh gần bạn...
+                    Lịch sử trò chuyện tự động lưu 5 phút và tự tạo cuộc trò chuyện mới khi quá 5 phút không phản hồi.
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={chat.reset}
+                  className={styles.resetChatBtn}
+                  title="Tạo cuộc trò chuyện mới"
+                >
+                  <i className="bi bi-arrow-clockwise me-1"></i> Reset trò chuyện
+                </button>
               </div>
+
+              {chat.autoResetNotice && (
+                <div className={styles.autoResetBanner} role="status">
+                  <span><i className="bi bi-clock-history me-1"></i>{chat.autoResetNotice}</span>
+                  <button type="button" onClick={chat.dismissNotice} className={styles.autoResetClose} aria-label="Đóng">
+                    <i className="bi bi-x"></i>
+                  </button>
+                </div>
+              )}
 
               {/* Chat Thread */}
               <div className={styles.chatThread}>
@@ -438,6 +475,30 @@ export default function AiAdvisorPage() {
                       <div className={styles.chatContent}>
                         {m.content || (chat.loading && !m.toolStatus ? "Đang suy nghĩ..." : "")}
                       </div>
+                      {m.role === "assistant" && m.sources?.length > 0 && (
+                        <div className={styles.chatSources}>
+                          <div className={styles.chatSourcesLabel}>Sản phẩm gợi ý:</div>
+                          <div className={styles.chatSourceList}>
+                            {m.sources.map((rawSrc, idx) => {
+                              const s = resolveCatalogProduct(rawSrc, dbProducts);
+                              return (
+                                <div key={`${s.id ?? s.name}-${idx}`} className={styles.chatSourceCard}>
+                                  <div className={styles.chatSourceTop}>
+                                    <span>{s.name}</span>
+                                    {s.price_vnd ? <strong className="text-danger">{vnd(s.price_vnd)}</strong> : null}
+                                  </div>
+                                  <Link
+                                    href={getProductDetailHref(s)}
+                                    className={styles.chatSourceViewBtn}
+                                  >
+                                    <i className="bi bi-box-arrow-up-right me-1"></i> Xem sản phẩm
+                                  </Link>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}

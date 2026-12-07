@@ -39,6 +39,15 @@ async function request(endpoint, options = {}) {
 
 export const getChatWelcome = () => request("/chat/welcome");
 
+export const getChatHistory = (sessionId) =>
+  request(`/chat/history?session_id=${encodeURIComponent(sessionId)}`);
+
+export const resetChatSession = (sessionId) =>
+  request("/chat/reset", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+
 export const getQuestions = () => request("/advisor/questions");
 
 export const recommend = (answers) =>

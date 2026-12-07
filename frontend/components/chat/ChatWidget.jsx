@@ -1,16 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useChat } from "@/hooks/useChat";
+import { CHAT_HISTORY_TTL_MS, useChat } from "@/hooks/useChat";
 import { getChatWelcome, getQuestions, recommend } from "@/lib/advisor-api";
+import {
+  fetchCatalogProducts,
+  getProductDetailHref,
+  resolveCatalogProduct,
+} from "@/lib/product-link";
 import styles from "./ChatWidget.module.css";
+
+const WIDGET_UI_STORAGE_KEY = "techmart_widget_ui_state";
 
 // 4 gợi ý ban đầu khi mở chat
 const QUICK_QUESTIONS = [
   { icon: "bi-currency-dollar", label: "Tìm máy theo ngân sách", msg: "Tôi muốn tìm điện thoại phù hợp với ngân sách của mình" },
   { icon: "bi-camera",          label: "Chụp ảnh đẹp nhất",     msg: "Điện thoại nào chụp ảnh đẹp nhất tầm 15-20 triệu?" },
-  { icon: "bi-geo-alt",         label: "Kiểm tra hàng tại kho", msg: "Kiểm tra iPhone 16 Pro Max còn hàng ở chi nhánh nào?" },
+  { icon: "bi-check2-circle",   label: "Kiểm tra còn máy",      msg: "iPhone 16 Pro Max hiện còn máy không?" },
   { icon: "bi-graph-up-arrow",  label: "So sánh hai dòng máy",  msg: "So sánh Samsung Galaxy S24 Ultra và iPhone 16 Pro Max" },
 ];
 
@@ -102,6 +110,7 @@ export default function ChatWidget() {
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizResult, setQuizResult]   = useState(null);
   const [quizQuestions, setQuizQuestions] = useState(QUIZ_QUESTIONS);
+  const [dbProducts, setDbProducts] = useState([]);
   const [welcomeData, setWelcomeData] = useState({
     title: "Trợ lý AI TECH-MART",
     greeting:
@@ -109,18 +118,111 @@ export default function ChatWidget() {
       "Em có thể hỗ trợ anh/chị:\n" +
       "• Tư vấn chọn điện thoại theo ngân sách và nhu cầu (chơi game, chụp ảnh, pin trâu...)\n" +
       "• So sánh chi tiết cấu hình, camera, hiệu năng và giá bán giữa các dòng máy\n" +
-      "• Kiểm tra giá niêm yết và tồn kho tại **150 chi nhánh** trên toàn quốc\n\n" +
+      "• Kiểm tra giá niêm yết và tình trạng **Còn máy / Hết máy** của sản phẩm\n\n" +
       "Anh/chị đang quan tâm mẫu điện thoại nào hoặc muốn tìm máy trong tầm giá bao nhiêu ạ?",
     suggestions: [],
   });
 
-  const { messages, loading, send, stop, reset } = useChat();
+  const handleAutoReset = useCallback(() => {
+    setQuizStep(0);
+    setQuizAnswers({});
+    setQuizResult(null);
+    setView(VIEW.WELCOME);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(WIDGET_UI_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const {
+    messages,
+    loading,
+    lastActivityAt,
+    autoResetNotice,
+    hydrated,
+    send,
+    stop,
+    reset,
+    touchActivity,
+    dismissNotice,
+  } = useChat([], {
+    storageKey: "techmart_widget_chat_session",
+    onAutoReset: handleAutoReset,
+  });
   const bottomRef = useRef(null);
+  const [uiHydrated, setUiHydrated] = useState(false);
+
+  // Khôi phục trạng thái giao diện (view, kết quả tư vấn) trong vòng 5 phút khi chuyển trang
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      try {
+        const raw = window.localStorage.getItem(WIDGET_UI_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const savedAt = Number(parsed?.updatedAt || 0);
+          if (savedAt > 0 && Date.now() - savedAt < CHAT_HISTORY_TTL_MS) {
+            if (parsed.view && Object.values(VIEW).includes(parsed.view)) {
+              setView(parsed.view);
+            }
+            if (typeof parsed.quizStep === "number") setQuizStep(parsed.quizStep);
+            if (parsed.quizAnswers && typeof parsed.quizAnswers === "object") {
+              setQuizAnswers(parsed.quizAnswers);
+            }
+            if (parsed.quizResult) setQuizResult(parsed.quizResult);
+          } else {
+            window.localStorage.removeItem(WIDGET_UI_STORAGE_KEY);
+          }
+        }
+      } catch {
+        // ignore
+      }
+      setUiHydrated(true);
+    }, 0);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  const effectiveView = hydrated && uiHydrated && messages.length > 0 && view === VIEW.WELCOME
+    ? VIEW.CHAT
+    : view;
+
+  // Lưu trạng thái view/quiz vào localStorage (TTL 5 phút)
+  useEffect(() => {
+    if (!uiHydrated || typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(
+        WIDGET_UI_STORAGE_KEY,
+        JSON.stringify({
+          view: effectiveView,
+          quizStep,
+          quizAnswers,
+          quizResult,
+          updatedAt: lastActivityAt || Date.now(),
+        }),
+      );
+    } catch {
+      // ignore
+    }
+  }, [uiHydrated, effectiveView, quizStep, quizAnswers, quizResult, lastActivityAt]);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
-    Promise.allSettled([getChatWelcome(), getQuestions()]).then(([wRes, qRes]) => {
+    const ctrl = new AbortController();
+    Promise.allSettled([
+      getChatWelcome(),
+      getQuestions(),
+      fetchCatalogProducts(ctrl.signal),
+    ]).then(([wRes, qRes, pRes]) => {
       if (!active) return;
       if (wRes.status === "fulfilled" && wRes.value) {
         setWelcomeData((prev) => ({
@@ -132,8 +234,14 @@ export default function ChatWidget() {
       if (qRes.status === "fulfilled" && qRes.value?.questions) {
         setQuizQuestions(mergeQuizQuestions(qRes.value.questions));
       }
+      if (pRes.status === "fulfilled" && Array.isArray(pRes.value) && pRes.value.length > 0) {
+        setDbProducts(pRes.value);
+      }
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      ctrl.abort();
+    };
   }, [open]);
 
   const quickItems = useMemo(() => {
@@ -168,6 +276,7 @@ export default function ChatWidget() {
 
   // Click "Tìm máy theo ngân sách" → vào quiz
   const startQuiz = () => {
+    touchActivity();
     setQuizStep(0);
     setQuizAnswers({});
     setQuizResult(null);
@@ -175,6 +284,7 @@ export default function ChatWidget() {
   };
 
   const handlePickOption = async (opt) => {
+    touchActivity();
     const q = quizQuestions[quizStep];
     const newAns = { ...quizAnswers, [q.id]: opt.value };
     setQuizAnswers(newAns);
@@ -191,6 +301,7 @@ export default function ChatWidget() {
         console.error(e);
         setQuizResult({ summary: "Không thể lấy gợi ý lúc này. Vui lòng thử lại.", recommendations: [] });
       } finally {
+        touchActivity();
         setQuizLoading(false);
       }
     }
@@ -199,7 +310,7 @@ export default function ChatWidget() {
   // Hỏi chi tiết về 1 sản phẩm → chuyển sang chat
   const askProduct = (name) => {
     setView(VIEW.CHAT);
-    send(`Tư vấn chi tiết cấu hình, giá bán, ưu đãi và tình trạng tồn kho tại các chi nhánh của ${name}`);
+    send(`Tư vấn chi tiết cấu hình, giá bán, ưu đãi và tình trạng còn máy hay hết máy của ${name}`);
   };
 
   const handleReset = () => {
@@ -208,6 +319,13 @@ export default function ChatWidget() {
     setQuizAnswers({});
     setQuizResult(null);
     setView(VIEW.WELCOME);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(WIDGET_UI_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    }
   };
 
   /* ══════════════════════════════════════════════
@@ -221,8 +339,8 @@ export default function ChatWidget() {
       <button className={styles.fabBtn} onClick={() => setOpen(true)} aria-label="Mở tư vấn">
         <i className="bi bi-headset"></i>
         <span className={styles.fabLabel}>
-          <strong>Tư Vấn Mua Sắm</strong>
-          <small>Hỏi đáp · Tìm máy · Kiểm kho</small>
+          <strong>Tư Vấn </strong>
+
         </span>
         <span className={styles.fabDot}></span>
       </button>
@@ -244,11 +362,11 @@ export default function ChatWidget() {
               Chuyên Viên Tư Vấn
               <span className={styles.onlineBadge}><span className={styles.onlineDot}></span>Trực tuyến</span>
             </div>
-            <div className={styles.headerSub}>TechMart · 150 chi nhánh toàn quốc</div>
+            <div className={styles.headerSub}>TechMart · Trợ lý tư vấn sản phẩm</div>
           </div>
         </div>
         <div className={styles.headerRight}>
-          <button className={styles.iconBtn} onClick={handleReset} title="Cuộc hội thoại mới">
+          <button className={styles.iconBtn} onClick={handleReset} title="Tạo trò chuyện mới (Reset)">
             <i className="bi bi-arrow-clockwise"></i>
           </button>
           <button className={styles.iconBtn} onClick={() => setOpen(false)} title="Thu nhỏ">
@@ -257,16 +375,25 @@ export default function ChatWidget() {
         </div>
       </header>
 
+      {autoResetNotice && (
+        <div className={styles.sessionNotice} role="status">
+          <span><i className="bi bi-clock-history me-1"></i>{autoResetNotice}</span>
+          <button type="button" className={styles.noticeCloseBtn} onClick={dismissNotice} aria-label="Đóng thông báo">
+            <i className="bi bi-x"></i>
+          </button>
+        </div>
+      )}
+
       {/* ── BODY ── */}
       <div className={styles.body}>
 
         {/* VIEW: WELCOME */}
-        {view === VIEW.WELCOME && (
+        {effectiveView === VIEW.WELCOME && (
           <div className={styles.welcomeWrap}>
             <div className={styles.welcomeHero}>
               <div className={styles.welcomeAvatar}><i className="bi bi-headset"></i></div>
               <h3>Xin chào! Tôi có thể giúp gì cho bạn?</h3>
-              <p>Tôi có thể tư vấn điện thoại, so sánh cấu hình, kiểm tra giá và tồn kho tại 150 chi nhánh trên toàn quốc.</p>
+              <p>Tôi có thể tư vấn điện thoại, so sánh cấu hình, kiểm tra giá và tình trạng còn máy hay hết máy.</p>
             </div>
 
             <div className={styles.quickLabel}>Chọn nhanh để bắt đầu:</div>
@@ -285,7 +412,7 @@ export default function ChatWidget() {
         )}
 
         {/* VIEW: QUIZ */}
-        {view === VIEW.QUIZ && (
+        {effectiveView === VIEW.QUIZ && (
           <div className={styles.quizWrap}>
             <div className={styles.quizProgress}>
               <span className={styles.quizStep}>
@@ -331,12 +458,12 @@ export default function ChatWidget() {
         )}
 
         {/* VIEW: RESULT */}
-        {view === VIEW.RESULT && (
+        {effectiveView === VIEW.RESULT && (
           <div className={styles.resultWrap}>
             {quizLoading ? (
               <div className={styles.resultLoading}>
                 <div className={styles.spinner}></div>
-                <p>Đang phân tích nhu cầu và kiểm tra kho...</p>
+                <p>Đang phân tích nhu cầu và lọc máy phù hợp...</p>
               </div>
             ) : (
               <>
@@ -348,44 +475,46 @@ export default function ChatWidget() {
                   </button>
                 </div>
 
-                {quizResult?.recommendations?.map((item, idx) => (
-                  <div key={item.id} className={`${styles.prodCard} ${idx === 0 ? styles.prodCardTop : ""}`}>
-                    {idx === 0 && (
-                      <div className={styles.topBadge}>
-                        <i className="bi bi-star-fill me-1"></i>Phù hợp nhất
+                {quizResult?.recommendations?.map((rawItem, idx) => {
+                  const item = resolveCatalogProduct(rawItem, dbProducts);
+                  const detailHref = getProductDetailHref(item);
+                  return (
+                    <div key={item.id ?? idx} className={`${styles.prodCard} ${idx === 0 ? styles.prodCardTop : ""}`}>
+                      {idx === 0 && (
+                        <div className={styles.topBadge}>
+                          <i className="bi bi-star-fill me-1"></i>Phù hợp nhất
+                        </div>
+                      )}
+                      <div className={styles.prodHeader}>
+                        <span className={styles.prodName}>{item.name}</span>
+                        <span className={styles.prodPrice}>{vnd(item.price_vnd)}</span>
                       </div>
-                    )}
-                    <div className={styles.prodHeader}>
-                      <span className={styles.prodName}>{item.name}</span>
-                      <span className={styles.prodPrice}>{vnd(item.price_vnd)}</span>
+                      <p className={styles.prodReason}>{item.reason}</p>
+
+                      {/* Trạng thái Còn máy / Hết máy */}
+                      <div className={item.in_stock === false ? styles.outOfStockRow : styles.stockRow}>
+                        <i className={`bi ${item.in_stock === false ? "bi-x-circle-fill" : "bi-check-circle-fill"} me-1`}></i>
+                        <span>{item.stock_status || (item.in_stock === false ? "Hết máy" : "Còn máy")}</span>
+                      </div>
+
+                      <div className={styles.prodActions}>
+                        <Link href={detailHref} className={styles.detailBtn}>
+                          <i className="bi bi-box-arrow-up-right me-1"></i>Xem sản phẩm
+                        </Link>
+                        <button className={styles.askBtn} onClick={() => askProduct(item.name)}>
+                          <i className="bi bi-chat-left-text me-1"></i>Hỏi AI thêm
+                        </button>
+                      </div>
                     </div>
-                    <p className={styles.prodReason}>{item.reason}</p>
-
-                    {/* Tồn kho chi nhánh */}
-                    {item.in_stock_branches?.length > 0 && (
-                      <div className={styles.stockRow}>
-                        <i className="bi bi-geo-alt-fill me-1"></i>
-                        <span>Còn hàng tại: </span>
-                        <span className={styles.stockBranches}>
-                          {item.in_stock_branches.map((b, i) => (
-                            <span key={i} className={styles.branchChip}>{b}</span>
-                          ))}
-                        </span>
-                      </div>
-                    )}
-
-                    <button className={styles.askBtn} onClick={() => askProduct(item.name)}>
-                      <i className="bi bi-chat-left-text me-1"></i>Hỏi tư vấn chi tiết
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </>
             )}
           </div>
         )}
 
         {/* VIEW: CHAT */}
-        {view === VIEW.CHAT && (
+        {effectiveView === VIEW.CHAT && (
           <div className={styles.chatArea} aria-live="polite">
             {welcomeData.greeting && (
               <div className={styles.rowBot}>
@@ -435,17 +564,36 @@ export default function ChatWidget() {
                         : null
                     }
                   </div>
-                  {/* Source chips */}
+                  {/* Source cards - lấy dữ liệu từ DB & có nút Xem sản phẩm bên dưới */}
                   {m.role === "assistant" && m.sources?.length > 0 && (
                     <div className={styles.sources}>
-                      <div className={styles.sourcesLabel}>Sản phẩm liên quan:</div>
-                      {m.sources.map((s) => (
-                        <button key={s.id} className={styles.sourceChip}
-                          onClick={() => send(`Tư vấn chi tiết và tồn kho của ${s.name}`)}>
-                          <span>{s.name}</span>
-                          {s.price_vnd && <span className={styles.sourcePrice}>{vnd(s.price_vnd)}</span>}
-                        </button>
-                      ))}
+                      <div className={styles.sourcesLabel}>Sản phẩm gợi ý:</div>
+                      {m.sources.map((rawSrc, idx) => {
+                        const s = resolveCatalogProduct(rawSrc, dbProducts);
+                        const detailHref = getProductDetailHref(s);
+                        return (
+                          <div key={`${s.id ?? s.name}-${idx}`} className={styles.sourceCard}>
+                            <div className={styles.sourceInfoRow}>
+                              <span className={styles.sourceName}>{s.name}</span>
+                              {s.price_vnd ? <span className={styles.sourcePrice}>{vnd(s.price_vnd)}</span> : null}
+                            </div>
+                            <div className={styles.sourceActions}>
+                              <Link href={detailHref} className={styles.sourceViewBtn}>
+                                <i className="bi bi-box-arrow-up-right me-1"></i>Xem
+                              </Link>
+                              <button
+                                type="button"
+                                className={styles.sourceAskIconBtn}
+                                title={`Hỏi AI thêm về ${s.name}`}
+                                onClick={() => send(`Tư vấn chi tiết và kiểm tra còn máy của ${s.name}`)}
+                                aria-label={`Hỏi AI thêm về ${s.name}`}
+                              >
+                                <i className="bi bi-chat-dots"></i>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -458,7 +606,7 @@ export default function ChatWidget() {
 
       {/* ── FOOTER INPUT (hiển thị ở mọi view) ── */}
       <footer className={styles.footer}>
-        {view !== VIEW.CHAT && view !== VIEW.WELCOME && (
+        {effectiveView !== VIEW.CHAT && effectiveView !== VIEW.WELCOME && (
           <button className={styles.switchChatBtn} onClick={() => setView(VIEW.CHAT)}>
             <i className="bi bi-chat-left-dots me-1"></i>Hoặc hỏi trực tiếp
           </button>
@@ -472,7 +620,7 @@ export default function ChatWidget() {
             rows={1}
             maxLength={1000}
             placeholder="Nhập câu hỏi bất kỳ..."
-            onFocus={() => { if (view === VIEW.WELCOME || view === VIEW.RESULT) setView(VIEW.CHAT); }}
+            onFocus={() => { if (effectiveView === VIEW.WELCOME || effectiveView === VIEW.RESULT) setView(VIEW.CHAT); }}
           />
           {loading
             ? <button className={styles.stopBtn} onClick={stop} aria-label="Dừng">

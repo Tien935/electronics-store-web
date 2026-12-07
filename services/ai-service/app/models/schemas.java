@@ -52,12 +52,14 @@ public class schemas {
     public static class ChatRequest {
         public String message;
         public List<ChatMessage> history = new ArrayList<>();
+        public String session_id;
 
         public ChatRequest() {}
 
-        public ChatRequest(String message, List<ChatMessage> history) {
+        public ChatRequest(String message, List<ChatMessage> history, String session_id) {
             this.message = message;
             this.history = history != null ? history : new ArrayList<>();
+            this.session_id = session_id;
         }
 
         @SuppressWarnings("unchecked")
@@ -79,36 +81,55 @@ public class schemas {
                     }
                 }
             }
-            return new ChatRequest(message, history);
+            String sessionId = asString(map.get("session_id"));
+            return new ChatRequest(message, history, sessionId);
         }
     }
 
     public static class Source {
         public String id;
+        public Long product_id;
+        public String sku;
         public String name;
         public Integer price_vnd;
+        public String image_url;
 
         public Source() {}
 
         public Source(String id, String name, Integer price_vnd) {
+            this(id, null, null, name, price_vnd, null);
+        }
+
+        public Source(String id, Long product_id, String sku, String name, Integer price_vnd, String image_url) {
             this.id = id;
+            this.product_id = product_id;
+            this.sku = sku;
             this.name = name;
             this.price_vnd = price_vnd;
+            this.image_url = image_url;
         }
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id);
+            if (product_id != null) m.put("product_id", product_id);
+            if (sku != null && !sku.isEmpty()) m.put("sku", sku);
             m.put("name", name);
             m.put("price_vnd", price_vnd);
+            if (image_url != null && !image_url.isEmpty()) m.put("image_url", image_url);
             return m;
         }
 
         public static Source fromMap(Map<String, Object> map) {
+            Object rawPid = map.get("product_id");
+            Long pid = rawPid instanceof Number ? ((Number) rawPid).longValue() : null;
             return new Source(
                     asString(map.get("id")),
+                    pid,
+                    asString(map.get("sku")),
                     asString(map.get("name")),
-                    asInt(map.get("price_vnd"))
+                    asInt(map.get("price_vnd")),
+                    asString(map.get("image_url"))
             );
         }
     }
@@ -199,42 +220,57 @@ public class schemas {
 
     public static class Recommendation {
         public String id;
+        public Long product_id;
+        public String sku;
+        public String image_url;
         public String name;
         public Integer price_vnd;
         public String reason;
         public List<String> match_points = new ArrayList<>();
         public String caution = "";
-        public List<String> in_stock_branches = new ArrayList<>();
+        public boolean in_stock = true;
+        public String stock_status = "Còn máy";
 
         public Recommendation() {}
 
         public Recommendation(
                 String id,
+                Long product_id,
+                String sku,
+                String image_url,
                 String name,
                 Integer price_vnd,
                 String reason,
                 List<String> match_points,
                 String caution,
-                List<String> in_stock_branches
+                boolean in_stock
         ) {
             this.id = id;
+            this.product_id = product_id;
+            this.sku = sku;
+            this.image_url = image_url;
             this.name = name;
             this.price_vnd = price_vnd;
             this.reason = reason;
             this.match_points = match_points != null ? match_points : new ArrayList<>();
             this.caution = caution != null ? caution : "";
-            this.in_stock_branches = in_stock_branches != null ? in_stock_branches : new ArrayList<>();
+            this.in_stock = in_stock;
+            this.stock_status = in_stock ? "Còn máy" : "Hết máy";
         }
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", id);
+            if (product_id != null) m.put("product_id", product_id);
+            if (sku != null && !sku.isEmpty()) m.put("sku", sku);
+            if (image_url != null && !image_url.isEmpty()) m.put("image_url", image_url);
             m.put("name", name);
             m.put("price_vnd", price_vnd);
             m.put("reason", reason);
             m.put("match_points", match_points);
             m.put("caution", caution);
-            m.put("in_stock_branches", in_stock_branches);
+            m.put("in_stock", in_stock);
+            m.put("stock_status", stock_status);
             return m;
         }
     }

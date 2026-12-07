@@ -2,6 +2,7 @@ package app.core;
 
 import app.config;
 import app.db.chromadb_client;
+import app.db.database_client;
 import app.models.schemas;
 
 import java.io.BufferedReader;
@@ -11,8 +12,6 @@ import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -39,27 +38,17 @@ public class rag_engine {
     public static final int MAX_HISTORY = 10;
 
     public static final String SYSTEM_PROMPT =
-            "Bạn là trợ lý tư vấn bán hàng của chuỗi siêu thị công nghệ di động TECH-MART.\n"
+            "Bạn là trợ lý tư vấn bán hàng của siêu thị công nghệ TECH-MART.\n"
             + "Quy tắc:\n"
             + "- Trả lời bằng tiếng Việt thân thiện, lịch thiệp, mạch lạc, đúng trọng tâm.\n"
             + "- Sử dụng định dạng gạch đầu dòng, in đậm tên sản phẩm và giá tiền để dễ đọc.\n"
             + "- Thông số, ưu/nhược điểm: Dựa vào thông tin được cung cấp trong phần Ngữ cảnh.\n"
-            + "- Câu hỏi về tồn kho / chi nhánh: BẮT BUỘC gọi tool check_inventory. Câu hỏi về giá: gọi get_product_price.\n"
-            + "- Khi so sánh 2 hay nhiều máy, nêu bật các điểm khác nhau (Chip, Camera, Màn hình, Pin, Giá) và đưa ra lời khuyên chọn mua phù hợp.\n"
-            + "- Chuỗi có 150 chi nhánh toàn quốc, nổi bật có Hà Nội (Cầu Giấy), TP.HCM (Quận 1), Đà Nẵng.";
+            + "- Câu hỏi về còn hàng / hết hàng: BẮT BUỘC gọi tool check_availability. Chỉ báo rõ trạng thái **Còn máy** hoặc **Hết máy**, KHÔNG nêu số lượng tồn kho hay chi nhánh.\n"
+            + "- Câu hỏi về giá: gọi get_product_price.\n"
+            + "- Khi so sánh 2 hay nhiều máy, nêu bật các điểm khác nhau (Chip, Camera, Màn hình, Pin, Giá) và đưa ra lời khuyên chọn mua phù hợp.";
 
     public static List<Map<String, Object>> _load_all_phones() {
-        Path path = Path.of(config.settings.PHONES_SPEC_PATH);
-        if (!Files.exists(path)) {
-            return Collections.emptyList();
-        }
-        try {
-            String raw = Files.readString(path, StandardCharsets.UTF_8);
-            return schemas.Json.parseObjectList(raw);
-        } catch (Exception e) {
-            log.warning("Lỗi đọc phones_spec.json: " + e.getMessage());
-            return Collections.emptyList();
-        }
+        return database_client.loadAllProducts();
     }
 
     public static List<Map<String, Object>> _local_search(String query, int top_k) {
@@ -154,6 +143,15 @@ public class rag_engine {
             meta.put("name", pName);
             meta.put("price_vnd", pPrice);
             meta.put("brand", pBrand);
+            if (p.get("product_id") != null) {
+                meta.put("product_id", p.get("product_id"));
+            }
+            if (!schemas.nonNullStr(p.get("sku")).isEmpty()) {
+                meta.put("sku", schemas.nonNullStr(p.get("sku")));
+            }
+            if (!schemas.nonNullStr(p.get("image_url")).isEmpty()) {
+                meta.put("image_url", schemas.nonNullStr(p.get("image_url")));
+            }
 
             Map<String, Object> hit = new LinkedHashMap<>();
             hit.put("id", p.get("id"));
@@ -168,6 +166,10 @@ public class rag_engine {
     @SuppressWarnings("unchecked")
     public static CompletableFuture<List<Map<String, Object>>> retrieve(String query) {
         return CompletableFuture.supplyAsync(() -> {
+            // Khi đã kết nối Database / Catalog Service, luôn ưu tiên tìm trực tiếp trên dữ liệu thật từ DB
+            if (database_client.isUsingDatabaseCatalog()) {
+                return _local_search(query, config.settings.RAG_TOP_K);
+            }
             try {
                 List<Double> vec = chromadb_client.embed_query(query).join();
                 if (vec != null && !vec.isEmpty()) {
@@ -238,8 +240,8 @@ public class rag_engine {
     ) {
         String q = message.toLowerCase();
 
-        // 1. Kiểm tra nếu hỏi về tồn kho / chi nhánh
-        if (containsAny(q, "còn hàng", "tồn kho", "ở đâu", "chi nhánh", "cầu giấy", "quận 1", "đà nẵng", "mua ở")) {
+        // 1. Kiểm tra nếu hỏi còn máy / hết máy
+        if (containsAny(q, "còn hàng", "còn máy", "hết hàng", "hết máy", "tồn kho", "chi nhánh", "mua ở")) {
             String targetName = "iPhone 16 Pro Max";
             int targetPrice = 34_990_000;
             if (!hits.isEmpty()) {
@@ -250,21 +252,15 @@ public class rag_engine {
                     if (p != null) targetPrice = p;
                 }
             }
-            emitter.accept(event("tool", Map.of("name", "check_inventory", "args", Map.of("product_name", targetName))));
-            Map<String, Object> inv = tools.check_inventory(targetName).join();
-            emitter.accept(event("token", "Dạ, em đã kiểm tra tồn kho cho **" + targetName + "** trên hệ thống 150 chi nhánh:\n\n"));
+            emitter.accept(event("tool", Map.of("name", "check_availability", "args", Map.of("product_name", targetName))));
+            Map<String, Object> statusRes = tools.check_availability(targetName).join();
+            String statusText = schemas.nonNullStr(statusRes.getOrDefault("status", "Còn máy"));
+            String resolvedName = schemas.nonNullStr(statusRes.getOrDefault("product", targetName));
 
-            if (inv.get("available_branches") instanceof Map<?, ?>) {
-                Map<?, ?> branches = (Map<?, ?>) inv.get("available_branches");
-                for (Map.Entry<?, ?> entry : branches.entrySet()) {
-                    emitter.accept(event("token", "• **" + entry.getKey() + "**: Còn **" + entry.getValue() + " máy** (Sẵn sàng giao ngay trong 2h)\n"));
-                }
-            } else if (inv.containsKey("quantity")) {
-                String b = schemas.nonNullStr(inv.getOrDefault("branch", "Chi nhánh"));
-                emitter.accept(event("token", "• **" + b + "**: Còn **" + inv.get("quantity") + " máy**\n"));
-            }
-            emitter.accept(event("token", "\nHiện tại giá niêm yết tại TECH-MART là **" + formatVnd(targetPrice)
-                    + "** kèm ưu đãi trả góp 0% và bảo hành chính hãng 12 tháng. Anh/chị có muốn đặt giữ hàng trước không ạ?"));
+            emitter.accept(event("token", "Dạ, em đã kiểm tra tình trạng của **" + resolvedName + "** tại TECH-MART:\n\n"));
+            emitter.accept(event("token", "• Trạng thái hiện tại: **" + statusText + "**\n"));
+            emitter.accept(event("token", "• Giá niêm yết: **" + formatVnd(targetPrice)
+                    + "** (bảo hành chính hãng 12 tháng, hỗ trợ trả góp 0%).\n\nAnh/chị bấm **Xem sản phẩm** bên dưới để xem chi tiết hoặc đặt mua nhé!"));
             emitter.accept(event("done", null));
             return;
         }
@@ -312,7 +308,7 @@ public class rag_engine {
                 Thread.currentThread().interrupt();
             }
         }
-        emitter.accept(event("token", "Tất cả các sản phẩm trên đều đang sẵn hàng tại chuỗi 150 cửa hàng TECH-MART với chính sách **1 đổi 1 trong 30 ngày** và **Bảo hành chính hãng 12 tháng**. Anh/chị cần em kiểm tra chi nhánh gần mình nhất không ạ?"));
+        emitter.accept(event("token", "Các sản phẩm trên đều áp dụng chính sách **1 đổi 1 trong 30 ngày** và **Bảo hành chính hãng 12 tháng**. Anh/chị có thể bấm **Xem sản phẩm** bên dưới để xem chi tiết cấu hình và tình trạng còn máy nhé!"));
         emitter.accept(event("done", null));
     }
 
@@ -331,10 +327,29 @@ public class rag_engine {
             List<Map<String, Object>> sourcesData = new ArrayList<>();
             for (Map<String, Object> h : hits) {
                 Map<String, Object> meta = (Map<String, Object>) h.get("meta");
+                String prodName = schemas.nonNullStr(meta.get("name"));
+                Map<String, Object> dbMatch = meta.get("product_id") == null
+                        ? database_client.findProductByQuery(prodName)
+                        : null;
+
+                Object idVal = (dbMatch != null && dbMatch.get("id") != null) ? dbMatch.get("id") : h.get("id");
+                Object pidVal = meta.get("product_id") != null
+                        ? meta.get("product_id")
+                        : (dbMatch != null ? dbMatch.get("product_id") : null);
+                Object skuVal = meta.get("sku") != null
+                        ? meta.get("sku")
+                        : (dbMatch != null ? dbMatch.get("sku") : null);
+                Object imgVal = meta.get("image_url") != null
+                        ? meta.get("image_url")
+                        : (dbMatch != null ? dbMatch.get("image_url") : null);
+
                 Map<String, Object> src = new LinkedHashMap<>();
-                src.put("id", h.get("id"));
-                src.put("name", meta.get("name"));
+                src.put("id", idVal);
+                if (pidVal != null) src.put("product_id", pidVal);
+                if (skuVal != null && !String.valueOf(skuVal).isEmpty()) src.put("sku", skuVal);
+                src.put("name", prodName);
                 src.put("price_vnd", meta.get("price_vnd"));
+                if (imgVal != null && !String.valueOf(imgVal).isEmpty()) src.put("image_url", imgVal);
                 sourcesData.add(src);
             }
             emitter.accept(event("sources", sourcesData));

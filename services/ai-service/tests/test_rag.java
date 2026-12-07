@@ -37,14 +37,18 @@ public class test_rag {
             "Tôi có 10 triệu, nên mua máy nào?"
     );
 
-    public static void test_tool_inventory_mock() {
-        Map<String, Object> r = tools.check_inventory("iPhone 15 Pro Max", "Hà Nội").join();
-        assertTrue(Boolean.TRUE.equals(r.get("found")) && Integer.valueOf(5).equals(schemas.asInt(r.get("quantity"))),
-                "Kỳ vọng found=true và quantity=5 cho iPhone 15 Pro Max tại Hà Nội, nhận được: " + r);
+    public static void test_tool_availability_status() {
+        Map<String, Object> r = tools.check_availability("iPhone 15 Pro Max").join();
+        String status = schemas.nonNullStr(r.get("status"));
+        assertTrue(Boolean.TRUE.equals(r.get("found"))
+                        && ("Còn máy".equals(status) || "Hết máy".equals(status))
+                        && !r.containsKey("available_branches")
+                        && !r.containsKey("quantity"),
+                "Kỳ vọng chỉ trả Còn máy / Hết máy (không có tồn kho chi tiết), nhận được: " + r);
 
-        Map<String, Object> r2 = tools.check_inventory("Nokia 3310").join();
-        assertTrue(Boolean.TRUE.equals(r2.get("found")) && r2.containsKey("available_branches"),
-                "Kỳ vọng fallback ước tính toàn hệ thống cho Nokia 3310, nhận được: " + r2);
+        Map<String, Object> r2 = tools.check_availability("Nokia 3310").join();
+        assertTrue(Boolean.FALSE.equals(r2.get("found")) && "Hết máy".equals(r2.get("status")),
+                "Kỳ vọng máy không có trong danh mục trả Hết máy, nhận được: " + r2);
     }
 
     public static void test_tool_price_mock() {
@@ -59,6 +63,22 @@ public class test_rag {
         List<String> suggestions = schemas.asStringList(w.get("suggestions"));
         assertTrue(!greeting.isBlank() && !suggestions.isEmpty(),
                 "Kỳ vọng WELCOME_PAYLOAD có greeting và suggestions, nhận được: " + w);
+    }
+
+    public static void test_chat_session_and_product_lookup() {
+        schemas.ChatRequest req = schemas.ChatRequest.fromMap(Map.of(
+                "message", "Tìm điện thoại",
+                "session_id", "sess_test_123"
+        ));
+        assertTrue("sess_test_123".equals(req.session_id),
+                "Kỳ vọng session_id=sess_test_123, nhận được: " + req.session_id);
+
+        List<Map<String, Object>> products = app.db.database_client.loadAllProducts();
+        assertTrue(!products.isEmpty(), "Kỳ vọng danh sách sản phẩm không rỗng");
+
+        Map<String, Object> found = app.db.database_client.findProductByQuery("iPhone 16 Pro Max");
+        assertTrue(found != null && schemas.nonNullStr(found.get("name")).toLowerCase().contains("iphone 16 pro max"),
+                "Kỳ vọng tìm được iPhone 16 Pro Max, nhận được: " + found);
     }
 
     @SuppressWarnings("unchecked")
@@ -114,14 +134,17 @@ public class test_rag {
     public static void main(String[] args) throws Exception {
         boolean runIntegration = Arrays.asList(args).contains("--integration");
 
-        test_tool_inventory_mock();
-        System.out.println("[PASS] test_tool_inventory_mock");
+        test_tool_availability_status();
+        System.out.println("[PASS] test_tool_availability_status");
 
         test_tool_price_mock();
         System.out.println("[PASS] test_tool_price_mock");
 
         test_chat_welcome_payload();
         System.out.println("[PASS] test_chat_welcome_payload");
+
+        test_chat_session_and_product_lookup();
+        System.out.println("[PASS] test_chat_session_and_product_lookup");
 
         if (runIntegration) {
             for (String q : QUESTIONS) {

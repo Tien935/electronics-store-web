@@ -26,7 +26,11 @@ public class config {
         if (Files.exists(nested.resolve("data").resolve("phones_spec.json"))) {
             return nested;
         }
-        Path fallback = Paths.get("D:\\ai-service\\ai-service");
+        Path servicesNested = cwd.resolve("services").resolve("ai-service");
+        if (Files.exists(servicesNested.resolve("data").resolve("phones_spec.json"))) {
+            return servicesNested;
+        }
+        Path fallback = Paths.get("D:\\JVNC\\JVNC\\services\\ai-service");
         if (Files.exists(fallback)) {
             return fallback;
         }
@@ -68,6 +72,20 @@ public class config {
         public final String DISCOVERY_SERVER_URL; // Eureka Service Discovery (8761)
         public final String FRONTEND_URL;         // Next.js Storefront (3000)
 
+        // =========================================================================
+        // KẾT NỐI MYSQL DATABASE
+        // =========================================================================
+        public final boolean DB_ENABLED;
+        public final String DB_HOST;
+        public final int DB_PORT;
+        public final String DB_USER;
+        public final String DB_PASSWORD;
+        public final String DB_CATALOG_NAME;
+        public final String DB_INVENTORY_NAME;
+        public final String DB_ORDER_NAME;
+        public final String DB_AI_NAME;
+        public final int CHAT_TTL_MINUTES;
+
         // Chế độ dữ liệu dự phòng khi service khác chưa khởi chạy
         public final boolean USE_MOCK_INVENTORY;
 
@@ -101,6 +119,17 @@ public class config {
             this.ORDER_SERVICE_URL = getEnv("ORDER_SERVICE_URL", "http://localhost:8084");
             this.DISCOVERY_SERVER_URL = getEnv("DISCOVERY_SERVER_URL", "http://localhost:8761");
             this.FRONTEND_URL = getEnv("FRONTEND_URL", "http://localhost:3000");
+
+            this.DB_ENABLED = getEnvBool("DB_ENABLED", true);
+            this.DB_HOST = getEnv("DB_HOST", "localhost");
+            this.DB_PORT = getEnvInt("DB_PORT", 3306);
+            this.DB_USER = getEnv("DB_USER", "root");
+            this.DB_PASSWORD = getEnv("DB_PASSWORD", "");
+            this.DB_CATALOG_NAME = getEnv("DB_CATALOG_NAME", "electronics_catalog_db");
+            this.DB_INVENTORY_NAME = getEnv("DB_INVENTORY_NAME", "electronics_inventory_db");
+            this.DB_ORDER_NAME = getEnv("DB_ORDER_NAME", "electronics_order_db");
+            this.DB_AI_NAME = getEnv("DB_AI_NAME", "electronics_ai_db");
+            this.CHAT_TTL_MINUTES = getEnvInt("CHAT_TTL_MINUTES", 5);
 
             this.USE_MOCK_INVENTORY = getEnvBool("USE_MOCK_INVENTORY", true);
         }
