@@ -133,8 +133,8 @@ export default function AccountPage() {
   if (!user) return <div className="min-vh-100 d-flex align-items-center justify-content-center text-muted">Đang tải tài khoản...</div>;
 
   const displayName = user.full_name || user.fullName || user.name || user.email || 'Khách hàng';
-  const completedOrders = customerOrders.filter((order) => order.status === 'COMPLETED').length;
-  const pendingOrders = customerOrders.filter((order) => !['COMPLETED', 'CANCELLED'].includes(order.status)).length;
+  const completedOrders = customerOrders.filter((order) => order.status === 'DELIVERED').length;
+  const pendingOrders = customerOrders.filter((order) => !['DELIVERED', 'CANCELLED', 'REFUNDED'].includes(order.status)).length;
   const recentOrders = customerOrders.slice(0, 3);
   const orderItemCount = (order) => orderItems.filter((item) => item.order_id === order.id).length;
   const defaultAddressText = formatCustomerAddress(savedAddress);
@@ -308,7 +308,7 @@ export default function AccountPage() {
                 <div className="modal-body">
                   <div className="row g-3 mb-4">
                     <div className="col-md-6"><div className="p-3 bg-light rounded-3 h-100"><div className="small text-muted">Người nhận</div><strong>{selectedOrder.customer_name}</strong><div>{selectedOrder.customer_phone}</div><div>{selectedOrder.customer_email}</div><div className="mt-2">{selectedOrder.shipping_address}</div></div></div>
-                    <div className="col-md-6"><div className="p-3 bg-light rounded-3 h-100"><div className="small text-muted">Chi nhánh nhận hàng</div><strong>{selectedOrder.branch_name || 'Giao hàng tận nơi'}</strong><div className="mt-2"><span className={`badge ${ORDER_STATUS_BADGES[selectedOrder.status]}`}>{ORDER_STATUS_LABELS[selectedOrder.status]}</span></div><div className="small text-muted mt-2">Tạo {formatOrderDate(selectedOrder.created_at)} · Cập nhật {formatOrderDate(selectedOrder.updated_at)}</div></div></div>
+                    <div className="col-md-6"><div className="p-3 bg-light rounded-3 h-100"><div className="small text-muted">Trạng thái đơn hàng</div><span className={`badge ${ORDER_STATUS_BADGES[selectedOrder.status]}`}>{ORDER_STATUS_LABELS[selectedOrder.status]}</span><div className="small text-muted mt-2">Tạo {formatOrderDate(selectedOrder.created_at)} · Cập nhật {formatOrderDate(selectedOrder.updated_at)}</div></div></div>
                   </div>
                   <h3 className="h6 fw-bold">Sản phẩm</h3>
                   <div className="list-group mb-4">{items.map((item) => <div key={item.id} className="list-group-item d-flex align-items-center gap-3"><img src={item.product_image} alt={item.product_name} width="56" height="56" className="object-fit-contain" /><div className="flex-grow-1"><strong>{item.product_name}</strong><small className="d-block text-muted">{item.sku} · {item.variant_name || '—'} · SL {item.quantity}</small><small className="text-muted">IMEI: {item.imei || '—'}</small></div><strong>{formatMoney(item.total_price)}</strong></div>)}</div>

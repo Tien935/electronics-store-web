@@ -121,7 +121,7 @@ function ProductsContent() {
       router.push('/login');
       return;
     }
-    addToCart(product, '');
+    addToCart(product);
     setNotice(`Đã thêm ${product.name} vào giỏ hàng`);
     window.setTimeout(() => setNotice(''), 2200);
   };

@@ -15,7 +15,26 @@ export function readCart() {
   if (typeof window === 'undefined') return [];
   try {
     const value = JSON.parse(window.localStorage.getItem(CART_KEY) || '[]');
-    return Array.isArray(value) ? value : [];
+    if (!Array.isArray(value)) return [];
+
+    // Gộp các mục giỏ hàng cũ từng được tách theo màu thành một mục mỗi SKU.
+    const products = new Map();
+    value.forEach((item) => {
+      const sku = item.sku || String(item.id);
+      const key = `${sku}-`;
+      const existing = products.get(key);
+      if (existing) existing.quantity += Number(item.quantity) || 1;
+      else {
+        const { color, ...product } = item;
+        products.set(key, { ...product, key, quantity: Number(item.quantity) || 1 });
+      }
+    });
+
+    const normalized = [...products.values()];
+    if (JSON.stringify(normalized) !== JSON.stringify(value)) {
+      window.localStorage.setItem(CART_KEY, JSON.stringify(normalized));
+    }
+    return normalized;
   } catch {
     return [];
   }
@@ -26,12 +45,12 @@ function saveCart(items) {
   window.dispatchEvent(new Event('cart-updated'));
 }
 
-export function addToCart(product, color) {
+export function addToCart(product) {
   const items = readCart();
-  const key = `${product.sku}-${color}`;
+  const key = `${product.sku || product.id}-`;
   const existing = items.find((item) => item.key === key);
   if (existing) existing.quantity += 1;
-  else items.push({ key, id: product.id, sku: product.sku, name: product.name, price: product.price, image_url: product.image_url, color, quantity: 1 });
+  else items.push({ key, id: product.id, sku: product.sku, name: product.name, price: product.price, image_url: product.image_url, quantity: 1 });
   saveCart(items);
   return items;
 }
