@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { addToCart, isUserLoggedIn, readCart } from '../lib/cart';
 import StoreHeader from '../../components/StoreHeader';
@@ -55,12 +55,40 @@ function ProductsContent() {
   const [admin, setAdmin] = useState(false);
   const [notice, setNotice] = useState('');
 
+  const buildProductsHref = (overrides = {}) => {
+    const values = { q: query.trim(), category: categoryId, brand: brandId, status, price: priceRange, sort, ...overrides };
+    const params = new URLSearchParams();
+    if (values.q) params.set('q', values.q);
+    const selectedCategory = categories.find((item) => item.id === Number(values.category) || item.slug === values.category);
+    if (selectedCategory) params.set('category', selectedCategory.slug);
+    if (values.brand !== 'all') params.set('brand', values.brand);
+    if (values.status !== 'ACTIVE' || searchParams.has('status') || Object.prototype.hasOwnProperty.call(overrides, 'status')) params.set('status', values.status);
+    if (values.price !== 'all') params.set('price', values.price);
+    if (values.sort !== 'created') params.set('sort', values.sort);
+    const queryString = params.toString();
+    return `/products${queryString ? `?${queryString}` : ''}`;
+  };
+
+  const updateFilter = (key, value) => {
+    const setters = { category: setCategoryId, brand: setBrandId, status: setStatus, price: setPriceRange, sort: setSort };
+    setters[key]?.(value);
+    router.replace(buildProductsHref({ [key]: value }), { scroll: false });
+  };
+
   useEffect(() => {
     const requestedCategory = searchParams.get('category');
     const requestedQuery = searchParams.get('q');
     const match = categories.find((item) => item.name === requestedCategory || item.slug === requestedCategory);
     setCategoryId(match ? String(match.id) : 'all');
     setQuery(requestedQuery || '');
+    const requestedBrand = searchParams.get('brand');
+    setBrandId(brands.some((item) => String(item.id) === requestedBrand) ? requestedBrand : 'all');
+    const requestedStatus = searchParams.get('status');
+    setStatus(['ACTIVE', 'INACTIVE', 'all'].includes(requestedStatus) ? requestedStatus : 'ACTIVE');
+    const requestedPrice = searchParams.get('price');
+    setPriceRange(priceRanges.some((item) => item.value === requestedPrice) ? requestedPrice : 'all');
+    const requestedSort = searchParams.get('sort');
+    setSort(['created', 'updated', 'price-low', 'price-high', 'name'].includes(requestedSort) ? requestedSort : 'created');
   }, [searchParams]);
   useEffect(() => {
     const update = () => setCartCount(readCart().reduce((sum, item) => sum + item.quantity, 0));
@@ -94,6 +122,30 @@ function ProductsContent() {
     return items;
   }, [query, categoryId, brandId, status, priceRange, sort]);
 
+  const breadcrumbItems = [{ label: 'Trang chủ', href: '/' }, { label: 'Tất cả sản phẩm', href: '/products' }];
+  const breadcrumbState = { q: query.trim(), category: 'all', brand: 'all', status: 'ACTIVE', price: 'all', sort: 'created' };
+  const selectedCategory = categories.find((item) => String(item.id) === categoryId);
+  if (selectedCategory) {
+    breadcrumbState.category = categoryId;
+    breadcrumbItems.push({ label: selectedCategory.name, href: buildProductsHref(breadcrumbState) });
+  }
+  if (status !== 'ACTIVE' || searchParams.has('status')) {
+    breadcrumbState.status = status;
+    const statusLabel = status === 'ACTIVE' ? 'Đang kinh doanh' : status === 'INACTIVE' ? 'Ngừng kinh doanh' : 'Tất cả trạng thái';
+    breadcrumbItems.push({ label: statusLabel, href: buildProductsHref(breadcrumbState) });
+  }
+  const selectedBrand = brands.find((item) => String(item.id) === brandId);
+  if (selectedBrand) {
+    breadcrumbState.brand = brandId;
+    breadcrumbItems.push({ label: selectedBrand.name, href: buildProductsHref(breadcrumbState) });
+  }
+  const selectedPrice = priceRanges.find((item) => item.value === priceRange && item.value !== 'all');
+  if (selectedPrice) {
+    breadcrumbState.price = priceRange;
+    breadcrumbItems.push({ label: selectedPrice.label, href: buildProductsHref(breadcrumbState) });
+  }
+  if (query.trim()) breadcrumbItems.push({ label: `Tìm kiếm: ${query.trim()}`, href: buildProductsHref({ q: query.trim() }) });
+
   const addProductToCart = (product) => {
     if (!isUserLoggedIn()) {
       router.push('/login');
@@ -109,7 +161,12 @@ function ProductsContent() {
       <StoreHeader searchValue={query} onSearchChange={setQuery} searchPlaceholder="Tìm theo tên, mã sản phẩm..." />
 
       <div className="container py-4 py-lg-5">
-        <div className="d-flex align-items-center gap-2 small text-muted mb-3"><Link href="/" className="text-decoration-none text-muted">Trang chủ</Link><span>/</span><span className="text-dark">{categories.find((item) => String(item.id) === categoryId)?.name || 'Sản phẩm'}</span></div>
+        <nav aria-label="Đường dẫn sản phẩm" className="d-flex align-items-center flex-wrap gap-2 small text-muted mb-3">
+          {breadcrumbItems.map((item, index) => <React.Fragment key={`${item.label}-${index}`}>
+            {index > 0 && <span aria-hidden="true">/</span>}
+            <Link href={item.href} className={`text-decoration-none ${index === breadcrumbItems.length - 1 ? 'text-dark fw-semibold' : 'text-muted'}`}>{item.label}</Link>
+          </React.Fragment>)}
+        </nav>
         <section className="category-banner-image mb-4" aria-label="Banner danh mục sản phẩm">
           <img
             src="https://cellphones.com.vn/sforum/wp-content/uploads/2022/06/xa-kho-gia-soc-2.jpg"
@@ -124,24 +181,23 @@ function ProductsContent() {
         <section className="mb-4" aria-label="Danh mục sản phẩm">
           <h2 className="h5 fw-bold mb-3">Danh mục</h2>
           <div className="d-flex gap-2 overflow-auto pb-2">
-            <Link href="/products" className={`btn rounded-3 text-nowrap ${categoryId === 'all' ? 'btn-outline-danger' : 'btn-light border'}`}>Tất cả</Link>
-            {categories.map((item) => <Link key={item.id} href={`/products?category=${item.slug}`} className={`btn rounded-3 text-nowrap ${String(item.id) === categoryId ? 'btn-outline-danger' : 'btn-light border'}`}>{item.name}</Link>)}
+            <Link href={buildProductsHref({ category: 'all' })} className={`btn rounded-3 text-nowrap ${categoryId === 'all' ? 'btn-outline-danger' : 'btn-light border'}`}>Tất cả</Link>
+            {categories.map((item) => <Link key={item.id} href={buildProductsHref({ category: item.id })} className={`btn rounded-3 text-nowrap ${String(item.id) === categoryId ? 'btn-outline-danger' : 'btn-light border'}`}>{item.name}</Link>)}
           </div>
         </section>
 
         <section className="bg-white rounded-4 shadow-sm p-3 p-lg-4 mb-4" aria-label="Bộ lọc sản phẩm">
           <h2 className="h5 fw-bold mb-3">Chọn theo tiêu chí</h2>
           <div className="row g-2">
-            <div className="col-6 col-md-3"><select className="form-select" value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Lọc theo trạng thái"><option value="ACTIVE">Đang kinh doanh</option><option value="INACTIVE">Ngừng kinh doanh</option><option value="all">Tất cả trạng thái</option></select></div>
-            <div className="col-6 col-md-3"><select className="form-select" value={brandId} onChange={(event) => setBrandId(event.target.value)} aria-label="Lọc theo thương hiệu"><option value="all">Tất cả thương hiệu</option>{brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}</select></div>
-            <div className="col-12 col-md-3"><select className="form-select" value={priceRange} onChange={(event) => setPriceRange(event.target.value)} aria-label="Lọc theo giá"><option value="all">Tất cả mức giá</option>{priceRanges.slice(1).map((range) => <option key={range.value} value={range.value}>{range.label}</option>)}</select></div>
-            <div className="col-12 col-md-3"><select className="form-select" value={categoryId} onChange={(event) => setCategoryId(event.target.value)} aria-label="Lọc theo danh mục"><option value="all">Tất cả danh mục</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></div>
+            <div className="col-12 col-md-4"><select className="form-select" value={status} onChange={(event) => updateFilter('status', event.target.value)} aria-label="Lọc theo trạng thái"><option value="ACTIVE">Đang kinh doanh</option><option value="INACTIVE">Ngừng kinh doanh</option><option value="all">Tất cả trạng thái</option></select></div>
+            <div className="col-12 col-md-4"><select className="form-select" value={brandId} onChange={(event) => updateFilter('brand', event.target.value)} aria-label="Lọc theo thương hiệu"><option value="all">Tất cả thương hiệu</option>{brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}</select></div>
+            <div className="col-12 col-md-4"><select className="form-select" value={priceRange} onChange={(event) => updateFilter('price', event.target.value)} aria-label="Lọc theo giá"><option value="all">Tất cả mức giá</option>{priceRanges.slice(1).map((range) => <option key={range.value} value={range.value}>{range.label}</option>)}</select></div>
           </div>
         </section>
 
         <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
           <div><h2 className="h4 fw-bold mb-1">Sản phẩm</h2><span className="text-muted">{filteredProducts.length} sản phẩm</span></div>
-          <div className="d-flex align-items-center gap-2"><label htmlFor="product-sort" className="text-nowrap">Sắp xếp:</label><select id="product-sort" className="form-select" value={sort} onChange={(event) => setSort(event.target.value)}><option value="created">Ngày tạo mới nhất</option><option value="updated">Cập nhật gần đây</option><option value="price-low">Giá thấp đến cao</option><option value="price-high">Giá cao đến thấp</option><option value="name">Tên A–Z</option></select></div>
+          <div className="d-flex align-items-center gap-2"><label htmlFor="product-sort" className="text-nowrap">Sắp xếp:</label><select id="product-sort" className="form-select" value={sort} onChange={(event) => updateFilter('sort', event.target.value)}><option value="created">Ngày tạo mới nhất</option><option value="updated">Cập nhật gần đây</option><option value="price-low">Giá thấp đến cao</option><option value="price-high">Giá cao đến thấp</option><option value="name">Tên A–Z</option></select></div>
         </div>
 
         {filteredProducts.length ? <div className="row g-3 g-lg-4">{filteredProducts.map((product) => {
