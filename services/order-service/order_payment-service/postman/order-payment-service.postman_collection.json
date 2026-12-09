@@ -1,0 +1,886 @@
+{
+  "info": {
+    "_postman_id": "a7d9b4f2-8c1e-4b3a-9e21-202612090001",
+    "name": "TECH-MART - Order, Payment & Voucher Service",
+    "description": "Bộ API test đầy đủ cho order-service (port 8084).\n\nHướng dẫn test nhanh:\n1. Chạy request '0. Auth > Generate Dev JWT (Offline)' để tự sinh token Customer ({{token}}) và Admin/Staff ({{adminToken}}) mà không cần bật identity-service (hoặc dùng Login qua API Gateway nếu identity-service đang chạy).\n2. Chạy lần lượt các API trong thư mục 1 (Vouchers), 2 (Orders), 3 (Staff Orders), 4 (Payments).\n3. Các biến {{orderId}}, {{orderCode}}, {{txnRef}}, {{vnpAmount}}, {{voucherId}} sẽ tự động được lưu sau khi tạo đơn / tạo voucher.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8084",
+      "type": "string"
+    },
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "jwtSecretBase64",
+      "value": "ZGV2LWp3dC1zZWNyZXQta2V5LWZvci1lbGVjdHJvbmljcy1zdG9yZS13ZWItMjAyNg==",
+      "type": "string"
+    },
+    {
+      "key": "vnpayHashSecret",
+      "value": "TECHMARTVNPAYSANDBOXSECRETKEY2026",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adminToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "orderId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "orderCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "txnRef",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "vnpAmount",
+      "value": "0",
+      "type": "string"
+    },
+    {
+      "key": "vnpSecureHash",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "voucherId",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "orderItemId",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Health & Auth",
+      "item": [
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 UP', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "health"]
+            }
+          }
+        },
+        {
+          "name": "Generate Dev JWT (Offline - không cần identity-service)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function toBase64Url(wordArray) {",
+                  "    return CryptoJS.enc.Base64.stringify(wordArray)",
+                  "        .replace(/=+$/, '')",
+                  "        .replace(/\\+/g, '-')",
+                  "        .replace(/\\//g, '_');",
+                  "}",
+                  "function signJwt(payload, secretBase64) {",
+                  "    const header = { alg: 'HS256', typ: 'JWT' };",
+                  "    const encodedHeader = toBase64Url(CryptoJS.enc.Utf8.parse(JSON.stringify(header)));",
+                  "    const encodedPayload = toBase64Url(CryptoJS.enc.Utf8.parse(JSON.stringify(payload)));",
+                  "    const data = encodedHeader + '.' + encodedPayload;",
+                  "    const key = CryptoJS.enc.Base64.parse(secretBase64);",
+                  "    const signature = toBase64Url(CryptoJS.HmacSHA256(data, key));",
+                  "    return data + '.' + signature;",
+                  "}",
+                  "const now = Math.floor(Date.now() / 1000);",
+                  "const secret = pm.collectionVariables.get('jwtSecretBase64');",
+                  "const customerJwt = signJwt({",
+                  "    iss: 'identity-service',",
+                  "    sub: '1',",
+                  "    userId: 1,",
+                  "    email: 'customer@techmart.vn',",
+                  "    roles: ['CUSTOMER'],",
+                  "    iat: now,",
+                  "    exp: now + 86400",
+                  "}, secret);",
+                  "const adminJwt = signJwt({",
+                  "    iss: 'identity-service',",
+                  "    sub: '99',",
+                  "    userId: 99,",
+                  "    email: 'admin@techmart.vn',",
+                  "    roles: ['ADMIN', 'STAFF'],",
+                  "    iat: now,",
+                  "    exp: now + 86400",
+                  "}, secret);",
+                  "pm.collectionVariables.set('token', customerJwt);",
+                  "pm.collectionVariables.set('adminToken', adminJwt);",
+                  "pm.test('Generated customer & admin JWT tokens', function () {",
+                  "    pm.expect(pm.collectionVariables.get('token')).to.not.be.empty;",
+                  "    pm.expect(pm.collectionVariables.get('adminToken')).to.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/info",
+              "host": ["{{baseUrl}}"],
+              "path": ["actuator", "info"]
+            },
+            "description": "Gọi /actuator/info và chạy script tạo sẵn JWT hợp lệ (HS256, issuer=identity-service) lưu vào biến {{token}} (Customer) và {{adminToken}} (Admin/Staff)."
+          }
+        },
+        {
+          "name": "Login Customer (via API Gateway)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const data = pm.response.json();",
+                  "    if (data.accessToken) {",
+                  "        pm.collectionVariables.set('token', data.accessToken);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"customer@techmart.vn\",\n  \"password\": \"123456\"\n}"
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/api/auth/login",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Login Admin/Staff (via API Gateway)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const data = pm.response.json();",
+                  "    if (data.accessToken) {",
+                  "        pm.collectionVariables.set('adminToken', data.accessToken);",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@techmart.vn\",\n  \"password\": \"admin123\"\n}"
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/api/auth/login",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["api", "auth", "login"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Vouchers",
+      "item": [
+        {
+          "name": "Get Active Vouchers (Public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 and returns array', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json()).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/vouchers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vouchers"]
+            }
+          }
+        },
+        {
+          "name": "Validate Voucher - GIAM10 (Valid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Voucher GIAM10 is valid', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.valid).to.eql(true);",
+                  "    pm.expect(json.discountAmount).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/vouchers/validate?code=GIAM10&orderAmount=20000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vouchers", "validate"],
+              "query": [
+                { "key": "code", "value": "GIAM10" },
+                { "key": "orderAmount", "value": "20000000" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Validate Voucher - Negative Order Amount (Invalid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects negative orderAmount', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().valid).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/vouchers/validate?code=GIAM10&orderAmount=-50000",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "vouchers", "validate"],
+              "query": [
+                { "key": "code", "value": "GIAM10" },
+                { "key": "orderAmount", "value": "-50000" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin - Get All Vouchers",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/vouchers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "vouchers"]
+            }
+          }
+        },
+        {
+          "name": "Admin - Create Voucher",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created voucher 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const json = pm.response.json();",
+                  "    if (json.id) {",
+                  "        pm.collectionVariables.set('voucherId', String(json.id));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"TESTPOSTMAN2026\",\n  \"title\": \"Mã test Postman giảm 200K\",\n  \"discountType\": \"FIXED_AMOUNT\",\n  \"discountValue\": 200000,\n  \"minOrderAmount\": 2000000,\n  \"maxDiscountAmount\": null,\n  \"usageLimit\": 50,\n  \"startDate\": \"2026-01-01T00:00:00\",\n  \"endDate\": \"2027-12-31T23:59:59\",\n  \"status\": \"ACTIVE\",\n  \"firstOrderOnly\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/vouchers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "vouchers"]
+            }
+          }
+        },
+        {
+          "name": "Admin - Update Voucher",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"TESTPOSTMAN2026\",\n  \"title\": \"Mã test Postman giảm 300K (đã cập nhật)\",\n  \"discountType\": \"FIXED_AMOUNT\",\n  \"discountValue\": 300000,\n  \"minOrderAmount\": 2000000,\n  \"maxDiscountAmount\": null,\n  \"usageLimit\": 100,\n  \"startDate\": \"2026-01-01T00:00:00\",\n  \"endDate\": \"2027-12-31T23:59:59\",\n  \"status\": \"ACTIVE\",\n  \"firstOrderOnly\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/vouchers/{{voucherId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "vouchers", "{{voucherId}}"]
+            }
+          }
+        },
+        {
+          "name": "Admin - Delete Voucher",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted voucher 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/vouchers/{{voucherId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "vouchers", "{{voucherId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Orders (Customer)",
+      "item": [
+        {
+          "name": "Create Order (VNPAY + Voucher GIAM10)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created order 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const json = pm.response.json();",
+                  "    pm.collectionVariables.set('orderId', String(json.order.id));",
+                  "    pm.collectionVariables.set('orderCode', json.order.orderCode);",
+                  "    if (json.payment && json.payment.transactionRef) {",
+                  "        pm.collectionVariables.set('txnRef', json.payment.transactionRef);",
+                  "    }",
+                  "    if (json.order && json.order.finalAmount != null) {",
+                  "        pm.collectionVariables.set('vnpAmount', String(Math.round(Number(json.order.finalAmount) * 100)));",
+                  "    }",
+                  "    if (json.items && json.items.length > 0) {",
+                  "        pm.collectionVariables.set('orderItemId', String(json.items[0].id));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Nguyễn Văn A\",\n  \"customerPhone\": \"0901234567\",\n  \"customerEmail\": \"customer@techmart.vn\",\n  \"shippingAddress\": \"123 Cầu Giấy, Hà Nội\",\n  \"paymentMethod\": \"VNPAY\",\n  \"voucherCode\": \"GIAM10\",\n  \"note\": \"Giao giờ hành chính\",\n  \"items\": [\n    {\n      \"productId\": 101,\n      \"productCode\": \"IP16PM-256\",\n      \"sku\": \"SKU-IP16PM-256-TI\",\n      \"productName\": \"iPhone 16 Pro Max 256GB Titan Sa Mạc\",\n      \"productImage\": \"https://example.com/iphone16pm.jpg\",\n      \"variantName\": \"256GB / Titan Sa Mạc\",\n      \"unitPrice\": 32000000,\n      \"quantity\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Create Order (COD - không voucher)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created COD order 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    const json = pm.response.json();",
+                  "    pm.collectionVariables.set('orderId', String(json.order.id));",
+                  "    pm.collectionVariables.set('orderCode', json.order.orderCode);",
+                  "    if (json.payment && json.payment.transactionRef) {",
+                  "        pm.collectionVariables.set('txnRef', json.payment.transactionRef);",
+                  "    }",
+                  "    if (json.items && json.items.length > 0) {",
+                  "        pm.collectionVariables.set('orderItemId', String(json.items[0].id));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Nguyễn Văn A\",\n  \"customerPhone\": \"0901234567\",\n  \"customerEmail\": \"customer@techmart.vn\",\n  \"shippingAddress\": \"123 Cầu Giấy, Hà Nội\",\n  \"paymentMethod\": \"COD\",\n  \"note\": \"Gọi trước khi giao\",\n  \"items\": [\n    {\n      \"productId\": 202,\n      \"productCode\": \"AIRPODS-PRO2\",\n      \"sku\": \"SKU-APP2\",\n      \"productName\": \"AirPods Pro 2 USB-C\",\n      \"unitPrice\": 5500000,\n      \"quantity\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Get My Orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/my",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "orders", "my"]
+            }
+          }
+        },
+        {
+          "name": "Get Order Detail by ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{orderId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "orders", "{{orderId}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Order Detail by Code",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/code/{{orderCode}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "orders", "code", "{{orderCode}}"]
+            }
+          }
+        },
+        {
+          "name": "Cancel Order (chỉ khi PENDING)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Khách muốn đổi sang màu khác\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{{orderId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "orders", "{{orderId}}", "cancel"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Orders (Staff / Admin)",
+      "item": [
+        {
+          "name": "Staff - List All Orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/staff/orders",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "staff", "orders"]
+            }
+          }
+        },
+        {
+          "name": "Staff - Update Status (PENDING -> CONFIRMED + IMEI)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CONFIRMED\",\n  \"reason\": \"Đã xác nhận đơn và gán IMEI\",\n  \"itemImeis\": {\n    \"{{orderItemId}}\": \"359876543210987\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/staff/orders/{{orderId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "staff", "orders", "{{orderId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Staff - Update Status (CONFIRMED -> SHIPPING)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"SHIPPING\",\n  \"reason\": \"Đã bàn giao đơn vị vận chuyển\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/staff/orders/{{orderId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "staff", "orders", "{{orderId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Staff - Update Status (SHIPPING -> DELIVERED)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"DELIVERED\",\n  \"reason\": \"Giao hàng thành công\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/staff/orders/{{orderId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "staff", "orders", "{{orderId}}", "status"]
+            }
+          }
+        },
+        {
+          "name": "Staff - Invalid Transition Test (DELIVERED -> PENDING => 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects invalid status transition with 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"PENDING\",\n  \"reason\": \"Test chuyển ngược trạng thái không hợp lệ\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/staff/orders/{{orderId}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "staff", "orders", "{{orderId}}", "status"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Payments",
+      "item": [
+        {
+          "name": "Create Payment - VNPAY",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created VNPAY payment URL', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json.paymentUrl).to.include('vnp_SecureHash=');",
+                  "    if (json.payment && json.payment.transactionRef) {",
+                  "        pm.collectionVariables.set('txnRef', json.payment.transactionRef);",
+                  "    }",
+                  "    if (json.payment && json.payment.amount != null) {",
+                  "        pm.collectionVariables.set('vnpAmount', String(Math.round(Number(json.payment.amount) * 100)));",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": {{orderId}},\n  \"paymentMethod\": \"VNPAY\",\n  \"bankCode\": \"NCB\",\n  \"returnUrl\": \"http://localhost:3000/checkout/success\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "create"]
+            }
+          }
+        },
+        {
+          "name": "Create Payment - VietQR",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": {{orderId}},\n  \"paymentMethod\": \"QR\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "create"]
+            }
+          }
+        },
+        {
+          "name": "Create Payment - MoMo Sandbox",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": {{orderId}},\n  \"paymentMethod\": \"MOMO\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/create",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "create"]
+            }
+          }
+        },
+        {
+          "name": "Get Payment by Order ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/order/{{orderId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "order", "{{orderId}}"]
+            }
+          }
+        },
+        {
+          "name": "Confirm Mock Payment (Sandbox)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/{{orderId}}/confirm-mock",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "{{orderId}}", "confirm-mock"]
+            }
+          }
+        },
+        {
+          "name": "VNPAY Return - Missing Signature (Security Test => RspCode 97)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejects callback without vnp_SecureHash (RspCode 97)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().RspCode).to.eql('97');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/vnpay/return?vnp_TxnRef={{txnRef}}&vnp_Amount={{vnpAmount}}&vnp_ResponseCode=00&vnp_BankCode=NCB",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "vnpay", "return"],
+              "query": [
+                { "key": "vnp_TxnRef", "value": "{{txnRef}}" },
+                { "key": "vnp_Amount", "value": "{{vnpAmount}}" },
+                { "key": "vnp_ResponseCode", "value": "00" },
+                { "key": "vnp_BankCode", "value": "NCB" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "VNPAY IPN - Valid Signed Callback (Auto HMAC-SHA512 => RspCode 00)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const params = {",
+                  "    vnp_Amount: pm.collectionVariables.get('vnpAmount'),",
+                  "    vnp_BankCode: 'NCB',",
+                  "    vnp_ResponseCode: '00',",
+                  "    vnp_TxnRef: pm.collectionVariables.get('txnRef')",
+                  "};",
+                  "const hashData = Object.keys(params)",
+                  "    .sort()",
+                  "    .map(k => k + '=' + encodeURIComponent(params[k]))",
+                  "    .join('&');",
+                  "const secret = pm.collectionVariables.get('vnpayHashSecret');",
+                  "const secureHash = CryptoJS.HmacSHA512(hashData, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('vnpSecureHash', secureHash);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Confirms VNPAY IPN with RspCode 00 or 02 (already confirmed)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(['00', '02']).to.include(pm.response.json().RspCode);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/vnpay/ipn?vnp_TxnRef={{txnRef}}&vnp_Amount={{vnpAmount}}&vnp_ResponseCode=00&vnp_BankCode=NCB&vnp_SecureHash={{vnpSecureHash}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "payments", "vnpay", "ipn"],
+              "query": [
+                { "key": "vnp_TxnRef", "value": "{{txnRef}}" },
+                { "key": "vnp_Amount", "value": "{{vnpAmount}}" },
+                { "key": "vnp_ResponseCode", "value": "00" },
+                { "key": "vnp_BankCode", "value": "NCB" },
+                { "key": "vnp_SecureHash", "value": "{{vnpSecureHash}}" }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
