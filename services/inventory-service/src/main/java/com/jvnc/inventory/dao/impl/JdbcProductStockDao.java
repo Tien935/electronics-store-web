@@ -81,4 +81,48 @@ public class JdbcProductStockDao implements ProductStockDao {
 
         return jdbcTemplate.update(sql, change, productId, change);
     }
+    @Override
+    public int reserve(Long productId, int quantity) {
+        String sql = """
+            UPDATE product_stocks
+            SET reserved_quantity = reserved_quantity + ?
+            WHERE product_id = ?
+              AND quantity_on_hand - reserved_quantity >= ?
+            """;
+
+        return jdbcTemplate.update(sql, quantity, productId, quantity);
+    }
+
+    @Override
+    public int release(Long productId, int quantity) {
+        String sql = """
+            UPDATE product_stocks
+            SET reserved_quantity = reserved_quantity - ?
+            WHERE product_id = ?
+              AND reserved_quantity >= ?
+            """;
+
+        return jdbcTemplate.update(sql, quantity, productId, quantity);
+    }
+
+    @Override
+    public int commit(Long productId, int quantity) {
+        String sql = """
+            UPDATE product_stocks
+            SET quantity_on_hand = quantity_on_hand - ?,
+                reserved_quantity = reserved_quantity - ?
+            WHERE product_id = ?
+              AND reserved_quantity >= ?
+              AND quantity_on_hand >= ?
+            """;
+
+        return jdbcTemplate.update(
+                sql,
+                quantity,
+                quantity,
+                productId,
+                quantity,
+                quantity
+        );
+    }
 }

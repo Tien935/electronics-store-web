@@ -42,3 +42,10 @@ eureka:
       defaultZone: http://localhost:8761/eureka/
   instance:
     prefer-ip-address: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}
+  inventory:
+    base-url: ${INVENTORY_BASE_URL:http://localhost:8083}
+    internal-api-key: ${INTERNAL_API_KEY}

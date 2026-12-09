@@ -1252,6 +1252,22 @@ export default function AdminDashboard() {
         <div className="flex-grow-1 overflow-auto py-3">
           <ul className="nav flex-column px-2 gap-1">
             {isAdmin && (
+                <li className="nav-item">
+                  <button
+                      type="button"
+                      onClick={() => setActiveTab('dashboard')}
+                      className={`nav-link rounded-3 px-3 py-2 fw-semibold d-flex align-items-center gap-3 w-100 text-start border-0 ${
+                          activeTab === 'dashboard'
+                              ? 'active bg-primary-subtle text-primary'
+                              : 'text-secondary bg-transparent hover-primary'
+                      }`}
+                  >
+                    <i className="bi bi-speedometer2 fs-5"></i>
+                    {sidebarOpen && <span>Tổng quan</span>}
+                  </button>
+                </li>
+            )}
+            {isAdmin && (
               <li className="nav-item">
               <button
                 onClick={() => setActiveTab('products')}

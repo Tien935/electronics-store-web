@@ -12,12 +12,13 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/orders")
-@CrossOrigin(origins = "*")
 public class OrderController {
 
     private final OrderService orderService;
@@ -79,5 +80,14 @@ public class OrderController {
     @GetMapping("/{id}/allowed-next-statuses")
     public ResponseEntity<ApiResponse<List<OrderStatus>>> getAllowedNextStatuses(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(orderService.getAllowedNextStatuses(id)));
+    }
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<List<OrderResponse>>> getMyOrders(
+            @AuthenticationPrincipal Jwt jwt
+    ) {
+        long userId = Long.parseLong(jwt.getSubject());
+        return ResponseEntity.ok(
+                ApiResponse.success(orderService.getOrdersByUserId(userId))
+        );
     }
 }

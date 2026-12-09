@@ -24,4 +24,6 @@ public interface UserDao {
     boolean existsByEmail(String email);
 
     long countActiveUsersByRoleCode(String roleCode);
+
+    void updateProfile(long userId, String fullName, String phone);
 }

@@ -21,6 +21,35 @@ import {
   loadDemoOrderData,
 } from '../lib/demo-orders';
 
+const API_BASE_URL =
+    process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080';
+
+const mapOrder = (order) => ({
+  ...order,
+  order_code: order.orderCode,
+  user_id: order.userId,
+  created_at: order.createdAt,
+  updated_at: order.updatedAt,
+  customer_name: order.customerName,
+  customer_phone: order.customerPhone,
+  customer_email: order.customerEmail,
+  shipping_address: order.shippingAddress,
+  payment_method: order.paymentMethod,
+  payment_status: order.paymentStatus,
+  voucher_code: order.voucherCode,
+  total_amount: order.totalAmount,
+  discount_amount: order.discountAmount,
+  final_amount: order.finalAmount,
+  items: (order.items || []).map((item) => ({
+    ...item,
+    order_id: order.id,
+    product_name: item.productName,
+    product_image: item.productImage,
+    variant_name: item.variantName,
+    total_price: item.totalPrice,
+  })),
+});
+
 const formatDate = (value) => {
   if (!value) return 'Chưa có thông tin';
   const date = new Date(value);
@@ -71,39 +100,92 @@ function OrderCard({ order, itemCount, onDetails, compact = false }) {
 export default function AccountPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
+  const [accountError, setAccountError] = useState('');
   const [activeSection, setActiveSection] = useState('overview');
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [orders, setOrders] = useState(DEMO_ORDERS);
-  const [orderItems, setOrderItems] = useState(DEMO_ORDER_ITEMS);
-  const [orderHistory, setOrderHistory] = useState(DEMO_ORDER_STATUS_HISTORY);
-  const [vouchers, setVouchers] = useState(DEMO_VOUCHERS);
+  const [orders, setOrders] = useState([]);
+  const [orderItems, setOrderItems] = useState([]);
+  const [orderHistory, setOrderHistory] = useState([]);
+  const [vouchers, setVouchers] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState('');
   const [savedAddress, setSavedAddress] = useState(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [profileForm, setProfileForm] = useState({ full_name: '', phone: '', email: '', provinceCode: '', districtCode: '', wardCode: '', street: '' });
   const [profileError, setProfileError] = useState('');
+  const [showEmailNotice, setShowEmailNotice] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   useEffect(() => {
-    const syncOrders = () => {
-      const data = loadDemoOrderData();
-      setOrders(data.orders);
-      setOrderItems(data.items);
-      setOrderHistory(data.history);
-      setVouchers(data.vouchers);
-      const params = new URLSearchParams(window.location.search);
-      if (['overview', 'orders', 'profile'].includes(params.get('section'))) {
-        setActiveSection(params.get('section'));
+    const controller = new AbortController();
+
+    const loadAccount = async () => {
+      const rawUser = localStorage.getItem('currentUser');
+      const token = localStorage.getItem('accessToken');
+
+      if (!rawUser || !token) {
+        router.replace('/login');
+        return;
       }
-      const orderId = Number(params.get('order_id'));
-      if (orderId) setSelectedOrder(data.orders.find((order) => order.id === orderId) || null);
+
+      try {
+        const savedUser = JSON.parse(rawUser);
+        const roles = Array.isArray(savedUser.roles) ? savedUser.roles : [];
+
+        if (savedUser.role === 'ADMIN' || roles.includes('ADMIN')) {
+          router.replace('/admin');
+          return;
+        }
+
+        if (savedUser.role === 'STAFF' || roles.includes('STAFF')) {
+          router.replace('/staff/orders');
+          return;
+        }
+
+        const response = await fetch(`${API_BASE_URL}/api/account/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+
+        if (response.status === 401 || response.status === 403) {
+          localStorage.removeItem('currentUser');
+          localStorage.removeItem('accessToken');
+          router.replace('/login');
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error('Không thể tải thông tin tài khoản.');
+        }
+
+        const profile = await response.json();
+
+        const updatedUser = {
+          ...savedUser,
+          id: profile.id,
+          full_name: profile.fullName,
+          fullName: profile.fullName,
+          name: profile.fullName,
+          phone: profile.phone || '',
+          email: profile.email,
+          created_at: profile.createdAt,
+          createdAt: profile.createdAt,
+        };
+
+        localStorage.setItem('currentUser', JSON.stringify(updatedUser));
+        setUser(updatedUser);
+        window.dispatchEvent(new Event('auth-changed'));
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          console.error('Lỗi tải hồ sơ:', error);
+          setAccountError('Không thể tải thông tin tài khoản. Vui lòng thử lại.');
+        }
+      }
     };
-    syncOrders();
-    window.addEventListener('orders-updated', syncOrders);
-    window.addEventListener('storage', syncOrders);
-    return () => {
-      window.removeEventListener('orders-updated', syncOrders);
-      window.removeEventListener('storage', syncOrders);
-    };
-  }, []);
+
+    loadAccount();
+    return () => controller.abort();
+  }, [router]);
 
   useEffect(() => {
     const rawUser = localStorage.getItem('currentUser');
@@ -121,16 +203,106 @@ export default function AccountPage() {
   }, [router]);
 
   useEffect(() => {
-    if (!user) return;
-    setSavedAddress(loadCustomerAddress(user));
-  }, [user]);
+    if (!user?.id) return;
+
+    const controller = new AbortController();
+
+    const loadAddress = async () => {
+      const token = localStorage.getItem('accessToken');
+
+      try {
+        const response = await fetch(
+            `${API_BASE_URL}/api/account/addresses/default`,
+            {
+              headers: { Authorization: `Bearer ${token}` },
+              signal: controller.signal,
+            }
+        );
+
+        if (response.status === 204) {
+          // Giữ địa chỉ cũ trên trình duyệt để chưa làm mất dữ liệu
+          // của khách hàng trước khi hoàn tất bước chuyển đổi.
+          setSavedAddress(loadCustomerAddress(user));
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error('Không thể tải địa chỉ.');
+        }
+
+        const address = await response.json();
+        setSavedAddress(address);
+
+        // Checkout hiện vẫn đọc customer-address.js, nên tạm đồng bộ
+        // bản địa chỉ từ MySQL sang đó.
+        saveCustomerAddress(user, address);
+      } catch (error) {
+        if (error.name !== 'AbortError') {
+          console.error('Lỗi tải địa chỉ:', error);
+        }
+      }
+    };
+
+    loadAddress();
+    return () => controller.abort();
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const controller = new AbortController();
+
+    const loadOrders = async () => {
+      setOrdersLoading(true);
+      setOrdersError('');
+
+      try {
+        const token = localStorage.getItem('accessToken');
+        if (!token || token.startsWith('demo-')) {
+          throw new Error('Vui lòng đăng nhập bằng tài khoản thật để xem đơn hàng.');
+        }
+
+        const response = await fetch(`${API_BASE_URL}/api/orders/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error('Không thể tải đơn hàng. Vui lòng thử lại.');
+        }
+
+        const result = await response.json();
+        const loadedOrders = (result.data || []).map(mapOrder);
+
+        setOrders(loadedOrders);
+        setOrderItems(loadedOrders.flatMap((order) => order.items));
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setOrdersError(error.message || 'Không thể tải đơn hàng.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setOrdersLoading(false);
+        }
+      }
+    };
+
+    loadOrders();
+    return () => controller.abort();
+  }, [user?.id]);
 
   const customerOrders = useMemo(
     () => user ? orders.filter((order) => Number(order.user_id) === Number(user.id)) : [],
     [orders, user],
   );
 
-  if (!user) return <div className="min-vh-100 d-flex align-items-center justify-content-center text-muted">Đang tải tài khoản...</div>;
+  if (!user) {
+    return (
+        <div className="min-vh-100 d-flex align-items-center justify-content-center text-muted">
+          {accountError || 'Đang tải tài khoản...'}
+        </div>
+    );
+  }
 
   const displayName = user.full_name || user.fullName || user.name || user.email || 'Khách hàng';
   const completedOrders = customerOrders.filter((order) => order.status === 'DELIVERED').length;
@@ -143,6 +315,7 @@ export default function AccountPage() {
     const district = province && getDistrictsByProvinceCode(province.code).find((item) => item.code === savedAddress.districtCode || item.name === savedAddress.district || item.shortName === savedAddress.district);
     const ward = district && getWardsByDistrictCode(district.code).find((item) => item.code === savedAddress.wardCode || item.name === savedAddress.ward || item.shortName === savedAddress.ward);
     setProfileError('');
+    setShowEmailNotice(false);
     setProfileForm({
       full_name: user.full_name || user.fullName || user.name || '',
       phone: user.phone || '',
@@ -154,28 +327,156 @@ export default function AccountPage() {
     });
     setShowProfileModal(true);
   };
-  const saveProfile = (event) => {
+  const saveProfile = async (event) => {
     event.preventDefault();
-    const hasAddressData = Boolean(profileForm.provinceCode || profileForm.districtCode || profileForm.wardCode || profileForm.street.trim());
-    const province = LEGACY_PROVINCES.find((item) => item.code === profileForm.provinceCode);
-    const district = getDistrictsByProvinceCode(profileForm.provinceCode).find((item) => item.code === profileForm.districtCode);
-    const ward = getWardsByDistrictCode(profileForm.districtCode).find((item) => item.code === profileForm.wardCode);
-    if (hasAddressData && (!province || !district || !ward || !profileForm.street.trim())) {
-      setProfileError('Vui lòng chọn đủ tỉnh/thành, quận/huyện, phường/xã và nhập địa chỉ cụ thể.');
+    setProfileError('');
+
+    const fullName = profileForm.full_name.trim();
+    const phone = (profileForm.phone || '').trim();
+    const street = (profileForm.street || '').trim();
+
+    const hasAddressData = Boolean(
+        profileForm.provinceCode ||
+        profileForm.districtCode ||
+        profileForm.wardCode ||
+        street
+    );
+
+    if (!fullName) {
+      setProfileError('Vui lòng nhập họ tên.');
       return;
     }
-    const nextUser = { ...user, full_name: profileForm.full_name.trim(), fullName: profileForm.full_name.trim(), name: profileForm.full_name.trim(), phone: profileForm.phone.trim(), email: profileForm.email.trim() };
-    if (hasAddressData) {
-      const nextAddress = { recipient: nextUser.full_name, phone: nextUser.phone, province: province.name, district: district.name, ward: ward.name, provinceCode: province.code, districtCode: district.code, wardCode: ward.code, street: profileForm.street.trim(), isDefault: true };
-      saveCustomerAddress(nextUser, nextAddress);
-      setSavedAddress(nextAddress);
-    } else {
-      saveCustomerAddress(nextUser, null);
-      setSavedAddress(null);
+
+    if (fullName.length > 150) {
+      setProfileError('Họ tên không được vượt quá 150 ký tự.');
+      return;
     }
-    localStorage.setItem('currentUser', JSON.stringify(nextUser));
-    setUser(nextUser);
-    setShowProfileModal(false);
+
+    if (phone && !/^(?:0[35789]\d{8}|\+84[35789]\d{8})$/.test(phone)) {
+      setProfileError('Số điện thoại không đúng định dạng.');
+      return;
+    }
+
+    if (hasAddressData && !phone) {
+      setProfileError('Vui lòng nhập số điện thoại khi lưu địa chỉ.');
+      return;
+    }
+
+    const province = LEGACY_PROVINCES.find(
+        (item) => item.code === profileForm.provinceCode
+    );
+    const district = getDistrictsByProvinceCode(
+        profileForm.provinceCode
+    ).find((item) => item.code === profileForm.districtCode);
+    const ward = getWardsByDistrictCode(
+        profileForm.districtCode
+    ).find((item) => item.code === profileForm.wardCode);
+
+    if (hasAddressData && (!province || !district || !ward || !street)) {
+      setProfileError(
+          'Vui lòng chọn đủ tỉnh/thành, quận/huyện, phường/xã và nhập địa chỉ cụ thể.'
+      );
+      return;
+    }
+
+    const token = localStorage.getItem('accessToken');
+    if (!token || token.startsWith('demo-')) {
+      setProfileError('Vui lòng đăng nhập bằng tài khoản thật.');
+      return;
+    }
+
+    setIsSavingProfile(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/account/me`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          fullName,
+          phone: phone || null,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Không thể cập nhật hồ sơ.');
+      }
+
+      const nextUser = {
+        ...user,
+        full_name: result.fullName,
+        fullName: result.fullName,
+        name: result.fullName,
+        phone: result.phone || '',
+        email: result.email,
+      };
+
+// Hồ sơ đã được API lưu thành công: đồng bộ ngay lên giao diện.
+      localStorage.setItem('currentUser', JSON.stringify(nextUser));
+      setUser(nextUser);
+      window.dispatchEvent(new Event('auth-changed'));
+
+      if (hasAddressData) {
+        const addressResponse = await fetch(
+            `${API_BASE_URL}/api/account/addresses/default`,
+            {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                recipient: nextUser.full_name,
+                phone,
+                provinceCode: province.code,
+                province: province.name,
+                districtCode: district.code,
+                district: district.name,
+                wardCode: ward.code,
+                ward: ward.name,
+                street,
+              }),
+            }
+        );
+
+        if (!addressResponse.ok) {
+          throw new Error(
+              'Hồ sơ đã lưu, nhưng không thể lưu địa chỉ. Vui lòng thử lại.'
+          );
+        }
+
+        const saved = await addressResponse.json();
+        setSavedAddress(saved);
+        saveCustomerAddress(nextUser, saved);
+      } else if (savedAddress) {
+        const addressResponse = await fetch(
+            `${API_BASE_URL}/api/account/addresses/default`,
+            {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${token}` },
+            }
+        );
+
+        if (!addressResponse.ok) {
+          throw new Error(
+              'Hồ sơ đã lưu, nhưng không thể xóa địa chỉ. Vui lòng thử lại.'
+          );
+        }
+
+        setSavedAddress(null);
+        saveCustomerAddress(nextUser, null);
+      }
+
+      setShowProfileModal(false);
+    } catch (error) {
+      setProfileError(error.message || 'Không thể kết nối máy chủ.');
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   return (
@@ -249,25 +550,50 @@ export default function AccountPage() {
             )}
 
             {activeSection === 'orders' && (
-              <div className="card border-0 shadow-sm rounded-4">
-                <div className="card-body p-4 p-lg-5">
-                  <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
-                    <div><h1 className="h3 fw-bold mb-1">Đơn hàng của tôi</h1><p className="text-muted mb-0">Xem trạng thái và thông tin các đơn hàng của bạn.</p></div>
-                    <span className="badge rounded-pill bg-danger-subtle text-danger px-3 py-2">{customerOrders.length} đơn hàng</span>
+                <div className="card border-0 shadow-sm rounded-4">
+                  <div className="card-body p-4 p-lg-5">
+                    <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
+                      <div>
+                        <h1 className="h3 fw-bold mb-1">Đơn hàng của tôi</h1>
+                        <p className="text-muted mb-0">
+                          Xem trạng thái và thông tin các đơn hàng của bạn.
+                        </p>
+                      </div>
+                      <span className="badge rounded-pill bg-danger-subtle text-danger px-3 py-2">
+          {customerOrders.length} đơn hàng
+        </span>
+                    </div>
+
+                    {ordersLoading ? (
+                        <p className="text-muted">Đang tải đơn hàng...</p>
+                    ) : ordersError ? (
+                        <div className="alert alert-danger" role="alert">
+                          {ordersError}
+                        </div>
+                    ) : customerOrders.length ? (
+                        <div className="d-grid gap-3">
+                          {customerOrders.map((order) => (
+                              <OrderCard
+                                  key={order.id}
+                                  order={order}
+                                  itemCount={orderItemCount(order)}
+                                  onDetails={setSelectedOrder}
+                              />
+                          ))}
+                        </div>
+                    ) : (
+                        <div className="text-center border rounded-4 p-5">
+                          <i className="bi bi-receipt text-muted" style={{ fontSize: 44 }} />
+                          <p className="text-muted mt-3">
+                            Chưa có đơn hàng nào gắn với tài khoản này.
+                          </p>
+                          <Link href="/products" className="btn btn-danger rounded-pill px-4">
+                            Khám phá sản phẩm
+                          </Link>
+                        </div>
+                    )}
                   </div>
-                  {customerOrders.length ? (
-                    <div className="d-grid gap-3">
-                      {customerOrders.map((order) => <OrderCard key={order.id} order={order} itemCount={orderItemCount(order)} onDetails={setSelectedOrder} />)}
-                    </div>
-                  ) : (
-                    <div className="text-center border rounded-4 p-5">
-                      <i className="bi bi-receipt text-muted" style={{ fontSize: 44 }} />
-                      <p className="text-muted mt-3">Chưa có đơn hàng nào gắn với tài khoản này.</p>
-                      <Link href="/products" className="btn btn-danger rounded-pill px-4">Khám phá sản phẩm</Link>
-                    </div>
-                  )}
                 </div>
-              </div>
             )}
 
             {activeSection === 'profile' && (
@@ -334,7 +660,24 @@ export default function AccountPage() {
                 <div className="modal-body"><div className="row g-3">
                   <div className="col-md-6"><label className="form-label" htmlFor="profile-full-name">Họ và tên</label><input id="profile-full-name" className="form-control" value={profileForm.full_name} onChange={(event) => setProfileForm((current) => ({ ...current, full_name: event.target.value }))} required /></div>
                   <div className="col-md-6"><label className="form-label" htmlFor="profile-phone">Số điện thoại</label><input id="profile-phone" type="tel" className="form-control" value={profileForm.phone} onChange={(event) => setProfileForm((current) => ({ ...current, phone: event.target.value }))} /></div>
-                  <div className="col-12"><label className="form-label" htmlFor="profile-email">Email</label><input id="profile-email" type="email" className="form-control" value={profileForm.email} onChange={(event) => setProfileForm((current) => ({ ...current, email: event.target.value }))} required /></div>
+                  <div className="col-12">
+                    <label className="form-label" htmlFor="profile-email">Email</label>
+                    <input
+                        id="profile-email"
+                        type="email"
+                        className="form-control bg-light"
+                        value={profileForm.email}
+                        readOnly
+                        onFocus={() => setShowEmailNotice(true)}
+                        onBlur={() => setShowEmailNotice(false)}
+                        aria-describedby="profile-email-notice"
+                    />
+                    {showEmailNotice && (
+                        <small id="profile-email-notice" className="text-danger" role="status">
+                          Email đăng nhập hiện không thể thay đổi.
+                        </small>
+                    )}
+                  </div>
                   <div className="col-12"><hr className="my-1" /><h3 className="h6 fw-bold mb-0">Địa chỉ</h3></div>
                   <SearchableAddressSelect id="profile-province" label="Tỉnh / Thành phố" placeholder="Chọn tỉnh / thành phố" searchPlaceholder="Tìm tỉnh / thành phố..." value={profileForm.provinceCode} options={LEGACY_PROVINCES} onChange={(provinceCode) => setProfileForm((current) => ({ ...current, provinceCode, districtCode: '', wardCode: '' }))} />
                   <SearchableAddressSelect id="profile-district" label="Quận / Huyện" placeholder="Chọn quận / huyện" searchPlaceholder="Tìm quận / huyện..." value={profileForm.districtCode} options={getDistrictsByProvinceCode(profileForm.provinceCode)} disabled={!profileForm.provinceCode} onChange={(districtCode) => setProfileForm((current) => ({ ...current, districtCode, wardCode: '' }))} />
@@ -342,7 +685,14 @@ export default function AccountPage() {
                   <div className="col-md-6"><label className="form-label" htmlFor="profile-street">Địa chỉ cụ thể</label><input id="profile-street" className="form-control" placeholder="Số nhà, tên đường..." value={profileForm.street} onChange={(event) => setProfileForm((current) => ({ ...current, street: event.target.value }))} /></div>
                   {profileError && <div className="col-12"><div className="alert alert-danger py-2 mb-0">{profileError}</div></div>}
                 </div></div>
-                <div className="modal-footer"><button type="button" className="btn btn-light rounded-pill px-4" onClick={() => setShowProfileModal(false)}>Hủy</button><button type="submit" className="btn btn-danger rounded-pill px-4">Lưu thay đổi</button></div>
+                <div className="modal-footer"><button type="button" className="btn btn-light rounded-pill px-4" onClick={() => setShowProfileModal(false)}>Hủy</button><button
+                    type="submit"
+                    className="btn btn-danger rounded-pill px-4"
+                    disabled={isSavingProfile}
+                >
+                  {isSavingProfile ? 'Đang lưu...' : 'Lưu thay đổi'}
+                </button>
+                </div>
               </form>
             </div>
           </div>

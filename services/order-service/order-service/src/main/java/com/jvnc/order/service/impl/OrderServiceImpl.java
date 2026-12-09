@@ -24,6 +24,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import com.jvnc.order.client.InventoryStockClient;
+import com.jvnc.order.exception.InvalidOrderStateException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @Transactional
@@ -35,15 +39,18 @@ public class OrderServiceImpl implements OrderService {
     private final OrderStatusHistoryDao historyDao;
     private final OrderStateMachine stateMachine;
     private final VoucherService voucherService;
+    private final InventoryStockClient inventoryStockClient;
 
     public OrderServiceImpl(OrderDao orderDao,
                             OrderStatusHistoryDao historyDao,
                             OrderStateMachine stateMachine,
-                            VoucherService voucherService) {
+                            VoucherService voucherService,
+                            InventoryStockClient inventoryStockClient) {
         this.orderDao = orderDao;
         this.historyDao = historyDao;
         this.stateMachine = stateMachine;
         this.voucherService = voucherService;
+        this.inventoryStockClient = inventoryStockClient;
     }
 
     @Override
@@ -161,27 +168,132 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public OrderResponse changeOrderStatus(Long id, ChangeOrderStatusRequest request) {
         Order order = orderDao.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng ID=" + id));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy đơn hàng ID=" + id
+                ));
 
-        stateMachine.transitionTo(order, request.getTargetStatus(), request.getReason(), request.getChangedBy());
+        OrderStatus currentStatus = order.getStatus();
+        OrderStatus targetStatus = request.getTargetStatus();
 
-        if (order.getStatus() == OrderStatus.DELIVERED && order.getPaymentMethod() == PaymentMethod.COD) {
+        // Kiểm tra trước, tránh giữ hàng cho một lần chuyển trạng thái không hợp lệ.
+        if (!stateMachine.canTransition(currentStatus, targetStatus)) {
+            throw new InvalidOrderStateException(
+                    currentStatus,
+                    targetStatus,
+                    stateMachine.getAllowedNextStatuses(currentStatus)
+            );
+        }
+
+        if (currentStatus == OrderStatus.PENDING
+                && targetStatus == OrderStatus.CONFIRMED) {
+            inventoryStockClient.reserve(order.getId(), order.getItems());
+
+            // Nếu giao dịch Order bị rollback, yêu cầu Inventory trả lại hàng.
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCompletion(int status) {
+                            if (status == STATUS_ROLLED_BACK) {
+                                try {
+                                    inventoryStockClient.release(order.getId());
+                                } catch (RuntimeException exception) {
+                                    log.error(
+                                            "Không thể trả hàng đã giữ cho đơn {} sau rollback",
+                                            order.getId(),
+                                            exception
+                                    );
+                                }
+                            }
+                        }
+                    }
+            );
+        }
+
+        stateMachine.transitionTo(
+                order,
+                targetStatus,
+                request.getReason(),
+                request.getChangedBy()
+        );
+
+        if (order.getStatus() == OrderStatus.DELIVERED
+                && order.getPaymentMethod() == PaymentMethod.COD) {
             order.setPaymentStatus(PaymentStatus.PAID);
         }
 
         Order saved = orderDao.save(order);
+        if (targetStatus == OrderStatus.CANCELLED
+                && currentStatus != OrderStatus.PENDING) {
+            releaseStockAfterOrderCommit(saved.getId());
+        }
+        if (currentStatus == OrderStatus.SHIPPING
+                && targetStatus == OrderStatus.DELIVERED) {
+            commitStockAfterOrderCommit(saved.getId());
+        }
         return mapToResponse(saved);
+    }
+    private void commitStockAfterOrderCommit(Long orderId) {
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            inventoryStockClient.commit(orderId);
+                        } catch (RuntimeException exception) {
+                            log.error(
+                                    "Đơn {} đã giao nhưng Inventory chưa chốt hàng đã giữ",
+                                    orderId,
+                                    exception
+                            );
+                        }
+                    }
+                }
+        );
     }
 
     @Override
     public OrderResponse cancelOrder(Long id, CancelOrderRequest request) {
         Order order = orderDao.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng ID=" + id));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Không tìm thấy đơn hàng ID=" + id
+                ));
 
-        stateMachine.sendEvent(order, OrderEvent.CANCEL, request.getReason(), request.getCancelledBy());
+        OrderStatus previousStatus = order.getStatus();
+
+        stateMachine.sendEvent(
+                order,
+                OrderEvent.CANCEL,
+                request.getReason(),
+                request.getCancelledBy()
+        );
 
         Order saved = orderDao.save(order);
+
+        // Đơn PENDING chưa được giữ hàng.
+        if (previousStatus != OrderStatus.PENDING) {
+            releaseStockAfterOrderCommit(saved.getId());
+        }
+
         return mapToResponse(saved);
+    }
+
+    private void releaseStockAfterOrderCommit(Long orderId) {
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            inventoryStockClient.release(orderId);
+                        } catch (RuntimeException exception) {
+                            log.error(
+                                    "Đơn {} đã hủy nhưng chưa trả được hàng về Inventory",
+                                    orderId,
+                                    exception
+                            );
+                        }
+                    }
+                }
+        );
     }
 
     @Override
@@ -257,5 +369,9 @@ public class OrderServiceImpl implements OrderService {
 
     private OrderStatusHistoryResponse mapHistoryToResponse(OrderStatusHistory h) {
         return OrderStatusHistoryResponse.fromEntity(h);
+    }
+
+    public InventoryStockClient getInventoryStockClient() {
+        return inventoryStockClient;
     }
 }

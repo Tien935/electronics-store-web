@@ -279,6 +279,27 @@ public class JdbcUserDao implements UserDao {
             DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
+    @Override
+    public void updateProfile(long userId, String fullName, String phone) {
+        String sql = """
+            UPDATE users
+            SET full_name = ?, phone = ?
+            WHERE id = ? AND status = 'ACTIVE'
+            """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, fullName);
+            statement.setString(2, phone);
+            statement.setLong(3, userId);
+            statement.executeUpdate();
+        } catch (SQLException exception) {
+            throw databaseException("Lỗi khi cập nhật hồ sơ", exception);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
 
     private User mapUser(ResultSet resultSet) throws SQLException {
         User user = new User();
