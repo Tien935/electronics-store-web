@@ -9,6 +9,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.HttpClientErrorException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -61,5 +62,15 @@ public class GlobalExceptionHandler {
         log.error("[INTERNAL ERROR] Lỗi không xác định: ", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.error(HttpStatus.INTERNAL_SERVER_ERROR.value(), "Lỗi hệ thống máy chủ: " + ex.getMessage()));
+    }
+    @ExceptionHandler(HttpClientErrorException.Conflict.class)
+    public ResponseEntity<ApiResponse<Void>> handleInventoryConflict(
+            HttpClientErrorException.Conflict ex
+    ) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ApiResponse.error(
+                        HttpStatus.CONFLICT.value(),
+                        "Không thể xác nhận đơn: sản phẩm chưa khai báo tồn kho hoặc không đủ hàng."
+                ));
     }
 }

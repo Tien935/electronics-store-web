@@ -122,7 +122,7 @@ export default function StoreFooter() {
 
             <div className="d-flex justify-content-between align-items-center flex-wrap small text-secondary">
             <span>
-              © 2026 TECH-MART made by Student
+              © 2026 TECH-MART made by Nhom 1
             </span>
 
             </div>

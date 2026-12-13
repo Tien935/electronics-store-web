@@ -103,6 +103,17 @@ function CellphoneSProductDetail() {
     window.setTimeout(() => setAddedToast(false), 3000);
   };
 
+  const handleBuyNow = () => {
+    if (!isUserLoggedIn()) {
+      router.push('/login');
+      return;
+    }
+
+    if (!product) return;
+    addToCart(product);
+    router.push('/cart');
+  };
+
   if (isLoadingProduct) {
     return (
       <div className="min-vh-100 d-flex flex-column align-items-center justify-content-center bg-light">
@@ -339,7 +350,7 @@ function CellphoneSProductDetail() {
                     <div className="col-12 col-md-9">
                       <button
                         type="button"
-                        onClick={handleAddToCart}
+                        onClick={handleBuyNow}
                         className="btn w-100 py-2 text-white fw-bold shadow-sm"
                         style={{
                           backgroundColor: '#d70018',

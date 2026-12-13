@@ -2,9 +2,11 @@ package com.jvnc.inventory.dao.impl;
 
 import com.jvnc.inventory.dao.StockReservationDao;
 import com.jvnc.inventory.model.StockReservation;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
@@ -64,15 +66,24 @@ public class JdbcStockReservationDao implements StockReservationDao {
         String sql = """
                 INSERT INTO stock_reservations
                     (order_id, product_id, quantity, status)
-                VALUES (?, ?, ?, 'RESERVED')
+                SELECT ?, product_id, ?, 'RESERVED'
+                FROM product_stocks
+                WHERE product_id = ?
                 """;
 
-        return jdbcTemplate.update(
+        int inserted = jdbcTemplate.update(
                 sql,
                 orderId,
-                productId,
-                quantity
+                quantity,
+                productId
         );
+        if (inserted == 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Sản phẩm " + productId + " chưa được khai báo tồn kho"
+            );
+        }
+        return inserted;
     }
 
     @Override

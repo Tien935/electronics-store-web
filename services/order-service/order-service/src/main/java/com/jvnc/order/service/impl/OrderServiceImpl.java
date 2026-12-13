@@ -28,6 +28,7 @@ import com.jvnc.order.client.InventoryStockClient;
 import com.jvnc.order.exception.InvalidOrderStateException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.jvnc.order.dao.PaymentRepository;
 
 @Service
 @Transactional
@@ -41,16 +42,22 @@ public class OrderServiceImpl implements OrderService {
     private final VoucherService voucherService;
     private final InventoryStockClient inventoryStockClient;
 
-    public OrderServiceImpl(OrderDao orderDao,
-                            OrderStatusHistoryDao historyDao,
-                            OrderStateMachine stateMachine,
-                            VoucherService voucherService,
-                            InventoryStockClient inventoryStockClient) {
+    private final PaymentRepository paymentRepository;
+
+    public OrderServiceImpl(
+            OrderDao orderDao,
+            OrderStatusHistoryDao historyDao,
+            OrderStateMachine stateMachine,
+            VoucherService voucherService,
+            InventoryStockClient inventoryStockClient,
+            PaymentRepository paymentRepository
+    ) {
         this.orderDao = orderDao;
         this.historyDao = historyDao;
         this.stateMachine = stateMachine;
         this.voucherService = voucherService;
         this.inventoryStockClient = inventoryStockClient;
+        this.paymentRepository = paymentRepository;
     }
 
     @Override
@@ -106,6 +113,14 @@ public class OrderServiceImpl implements OrderService {
         order.setFinalAmount(finalAmount.compareTo(BigDecimal.ZERO) > 0 ? finalAmount : BigDecimal.ZERO);
 
         Order saved = orderDao.save(order);
+        Payment payment = new Payment();
+        payment.setOrderId(saved.getId());
+        payment.setOrderCode(saved.getOrderCode());
+        payment.setPaymentMethod(saved.getPaymentMethod().name());
+        payment.setTransactionRef("TXN-" + UUID.randomUUID());
+        payment.setAmount(saved.getFinalAmount());
+        payment.setStatus("UNPAID");
+        paymentRepository.save(payment);
 
         OrderStatusHistory history = new OrderStatusHistory(
                 saved.getId(),
@@ -175,7 +190,6 @@ public class OrderServiceImpl implements OrderService {
         OrderStatus currentStatus = order.getStatus();
         OrderStatus targetStatus = request.getTargetStatus();
 
-        // Kiểm tra trước, tránh giữ hàng cho một lần chuyển trạng thái không hợp lệ.
         if (!stateMachine.canTransition(currentStatus, targetStatus)) {
             throw new InvalidOrderStateException(
                     currentStatus,
@@ -188,7 +202,6 @@ public class OrderServiceImpl implements OrderService {
                 && targetStatus == OrderStatus.CONFIRMED) {
             inventoryStockClient.reserve(order.getId(), order.getItems());
 
-            // Nếu giao dịch Order bị rollback, yêu cầu Inventory trả lại hàng.
             TransactionSynchronizationManager.registerSynchronization(
                     new TransactionSynchronization() {
                         @Override
@@ -216,20 +229,40 @@ public class OrderServiceImpl implements OrderService {
                 request.getChangedBy()
         );
 
-        if (order.getStatus() == OrderStatus.DELIVERED
+        if (targetStatus == OrderStatus.DELIVERED
                 && order.getPaymentMethod() == PaymentMethod.COD) {
             order.setPaymentStatus(PaymentStatus.PAID);
+
+            Payment payment = paymentRepository
+                    .findTopByOrderIdOrderByIdDesc(order.getId())
+                    .orElseGet(() -> {
+                        Payment newPayment = new Payment();
+                        newPayment.setOrderId(order.getId());
+                        newPayment.setOrderCode(order.getOrderCode());
+                        newPayment.setPaymentMethod("COD");
+                        newPayment.setTransactionRef("TXN-" + UUID.randomUUID());
+                        newPayment.setAmount(order.getFinalAmount());
+                        return newPayment;
+                    });
+
+            payment.setStatus("PAID");
+            payment.setResponseCode("COD_DELIVERED");
+            payment.setPaidAt(LocalDateTime.now());
+            paymentRepository.save(payment);
         }
 
         Order saved = orderDao.save(order);
+
         if (targetStatus == OrderStatus.CANCELLED
                 && currentStatus != OrderStatus.PENDING) {
             releaseStockAfterOrderCommit(saved.getId());
         }
+
         if (currentStatus == OrderStatus.SHIPPING
                 && targetStatus == OrderStatus.DELIVERED) {
             commitStockAfterOrderCommit(saved.getId());
         }
+
         return mapToResponse(saved);
     }
     private void commitStockAfterOrderCommit(Long orderId) {

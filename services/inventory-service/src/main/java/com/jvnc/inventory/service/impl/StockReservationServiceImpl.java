@@ -5,6 +5,7 @@ import com.jvnc.inventory.dao.StockReservationDao;
 import com.jvnc.inventory.dto.request.ReserveItemRequest;
 import com.jvnc.inventory.model.StockReservation;
 import com.jvnc.inventory.service.StockReservationService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -91,14 +92,29 @@ public class StockReservationServiceImpl implements StockReservationService {
         for (Long productId : requested.keySet().stream().sorted().toList()) {
             int quantity = requested.get(productId);
 
-            reservationDao.insert(orderId, productId, quantity);
-
+            // Giữ hàng trước bằng UPDATE có điều kiện. Khi chưa có dòng tồn kho
+            // hoặc không đủ hàng, không ghi stock_reservations.
             int updatedRows = stockDao.reserve(productId, quantity);
             if (updatedRows != 1) {
+                if (stockDao.findByProductId(productId).isEmpty()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Sản phẩm ID=" + productId + " chưa được khai báo tồn kho"
+                    );
+                }
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
-                        "Không đủ hàng hoặc chưa có tồn kho cho sản phẩm ID="
-                                + productId
+                        "Không đủ hàng cho sản phẩm ID=" + productId
+                );
+            }
+
+            try {
+                reservationDao.insert(orderId, productId, quantity);
+            } catch (DuplicateKeyException exception) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Đơn hàng đã có lượt giữ hàng cho sản phẩm ID=" + productId,
+                        exception
                 );
             }
         }
