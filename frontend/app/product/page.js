@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, useMemo, Suspense } from 'react';
-import { addToCart, isUserLoggedIn } from '../lib/cart';
+import { addToCart, isUserLoggedIn, readCart } from '../lib/cart';
 import StoreHeader from '../../components/StoreHeader';
 import StoreFooter from '../../components/StoreFooter';
 
@@ -150,6 +150,14 @@ const DB_PRODUCTS = [
   },
 ];
 
+const CATEGORY_SLUGS = {
+  1: 'dien-thoai',
+  2: 'laptop',
+  3: 'tablet',
+  4: 'phu-kien',
+  5: 'smartwatch',
+};
+
 
 
 function CellphoneSProductDetail() {
@@ -171,6 +179,12 @@ function CellphoneSProductDetail() {
     return DB_PRODUCTS[0];
   }, [rawId, rawSku]);
 
+  const categoryHref = `/products?category=${CATEGORY_SLUGS[product.category_id] || 'all'}`;
+  const brandHref = `/products?${new URLSearchParams({
+    ...(CATEGORY_SLUGS[product.category_id] ? { category: CATEGORY_SLUGS[product.category_id] } : {}),
+    brand: String(product.brand_id),
+  }).toString()}`;
+
   // Các sản phẩm khác
   const otherProducts = useMemo(() => {
     return DB_PRODUCTS.filter((p) => p.id !== product.id);
@@ -188,6 +202,19 @@ function CellphoneSProductDetail() {
     setTimeout(() => setAddedToast(false), 3000);
   };
 
+  const handleBuyNow = () => {
+    if (!isUserLoggedIn()) {
+      router.push('/login');
+      return;
+    }
+
+    const key = `${product.sku || product.id}-`;
+    // Keep an existing cart quantity; only add the product if it is not already there.
+    if (!readCart().some((item) => item.key === key)) addToCart(product);
+    sessionStorage.setItem('techmart-checkout-draft', JSON.stringify({ selectedKeys: [key], voucherCode: '' }));
+    router.push('/checkout');
+  };
+
   return (
     <div style={{ backgroundColor: '#f4f6f8', minHeight: '100vh', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', fontSize: '15px' }}>
       
@@ -203,8 +230,12 @@ function CellphoneSProductDetail() {
                   <i className="bi bi-house-door-fill me-1"></i>Trang chủ
                 </Link>
               </li>
-              <li className="breadcrumb-item text-muted">{product.category_name}</li>
-              <li className="breadcrumb-item text-muted">{product.brand_name}</li>
+              <li className="breadcrumb-item">
+                <Link href={categoryHref} className="text-decoration-none text-muted">{product.category_name}</Link>
+              </li>
+              <li className="breadcrumb-item">
+                <Link href={brandHref} className="text-decoration-none text-muted">{product.brand_name}</Link>
+              </li>
               <li className="breadcrumb-item active text-dark fw-semibold" aria-current="page">{product.name}</li>
             </ol>
           </nav>
@@ -213,11 +244,14 @@ function CellphoneSProductDetail() {
 
       {/* Toast thông báo giỏ hàng */}
       {addedToast && (
-        <div className="position-fixed top-0 start-50 translate-middle-x mt-4 z-3">
-          <div className="alert alert-success shadow-lg border-0 d-flex align-items-center gap-2 py-2 px-4 rounded-pill">
-            <i className="bi bi-check-circle-fill fs-5 text-success"></i>
-            <div>Đã thêm <strong>{product.name}</strong> vào giỏ hàng!</div>
-          </div>
+        <div
+          className="position-fixed bottom-0 end-0 m-4 alert alert-success shadow rounded-3 d-flex align-items-center gap-2"
+          role="status"
+          aria-live="polite"
+          style={{ zIndex: 1100 }}
+        >
+          <i className="bi bi-check-circle-fill text-success" aria-hidden="true"></i>
+          <span>Đã thêm <strong>{product.name}</strong> vào giỏ hàng!</span>
         </div>
       )}
 
@@ -397,7 +431,7 @@ function CellphoneSProductDetail() {
                     <div className="col-12 col-md-9">
                       <button
                         type="button"
-                        onClick={handleAddToCart}
+                        onClick={handleBuyNow}
                         className="btn w-100 py-2 text-white fw-bold shadow-sm"
                         style={{
                           backgroundColor: '#d70018',

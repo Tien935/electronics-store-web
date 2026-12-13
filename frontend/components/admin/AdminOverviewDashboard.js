@@ -8,6 +8,11 @@ const STATUS_COLORS = {
 };
 const safeDate = (value) => value ? new Date(String(value).replace(' ', 'T')) : null;
 const formatMoney = (value) => `${Number(value || 0).toLocaleString('vi-VN')}₫`;
+const csvCell = (value) => {
+  const text = String(value ?? '');
+  const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replaceAll('"', '""')}"`;
+};
 const formatAxisMoney = (value) => {
   const amount = Number(value || 0);
   if (amount >= 1000000000) return `${(amount / 1000000000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tỷ`;
@@ -135,8 +140,71 @@ export default function AdminOverviewDashboard({ products = [], categories = [],
   });
   const donutStyle = { background: segments.length ? `conic-gradient(${segments.join(', ')})` : '#e9ecef' };
   const recentOrders = [...orders].sort((a, b) => (safeDate(b.created_at)?.getTime() || 0) - (safeDate(a.created_at)?.getTime() || 0)).slice(0, 5);
+  const exportSalesReport = () => {
+    const eligibleOrders = new Map(orders
+      .filter((order) => order.payment_status === 'PAID' && !['CANCELLED', 'REFUNDED'].includes(order.status))
+      .map((order) => [order.id, order]));
+    const groupedSales = new Map();
+    const itemsByOrder = new Map();
+
+    orderItems.forEach((item) => {
+      if (!eligibleOrders.has(item.order_id)) return;
+      const orderLines = itemsByOrder.get(item.order_id) || [];
+      orderLines.push(item);
+      itemsByOrder.set(item.order_id, orderLines);
+    });
+
+    eligibleOrders.forEach((order) => {
+      const soldItems = itemsByOrder.get(order.id) || [];
+      const orderGross = soldItems.reduce((sum, item) => {
+        const quantity = Number(item.quantity || 0);
+        return sum + Number(item.total_price ?? (Number(item.unit_price || 0) * quantity));
+      }, 0);
+      const orderDiscount = Math.min(Math.max(0, Number(order.discount_amount || 0)), orderGross);
+      let allocatedDiscount = 0;
+
+      soldItems.forEach((item, index) => {
+        const soldAt = safeDate(order.created_at);
+        if (!soldAt) return;
+
+        const date = `${soldAt.getFullYear()}-${String(soldAt.getMonth() + 1).padStart(2, '0')}-${String(soldAt.getDate()).padStart(2, '0')}`;
+        const sku = item.sku || '';
+        const productName = item.product_name || 'Sản phẩm';
+        const quantity = Number(item.quantity || 0);
+        const gross = Number(item.total_price ?? (Number(item.unit_price || 0) * quantity));
+        const lineDiscount = index === soldItems.length - 1
+          ? orderDiscount - allocatedDiscount
+          : orderGross > 0 ? Math.min(orderDiscount - allocatedDiscount, Math.round(orderDiscount * gross / orderGross)) : 0;
+        allocatedDiscount += lineDiscount;
+        const keyForProduct = `${date}::${item.product_id ?? sku ?? productName}`;
+        const row = groupedSales.get(keyForProduct) || { date, sku, productName, quantity: 0, gross: 0, discount: 0, net: 0, orderIds: new Set() };
+        row.quantity += quantity;
+        row.gross += gross;
+        row.discount += lineDiscount;
+        row.net += Math.max(0, gross - lineDiscount);
+        row.orderIds.add(order.id);
+        groupedSales.set(keyForProduct, row);
+      });
+    });
+
+    const csvRows = [
+      ['Ngày bán', 'Mã sản phẩm (SKU)', 'Tên sản phẩm', 'Số lượng bán', 'Số đơn hàng', 'Tiền hàng trước giảm voucher (VND)', 'Tiền giảm voucher phân bổ (VND)', 'Tiền hàng sau giảm voucher (VND)'],
+      ...[...groupedSales.values()]
+        .sort((a, b) => a.date.localeCompare(b.date) || a.productName.localeCompare(b.productName, 'vi'))
+        .map((row) => [row.date, row.sku, row.productName, row.quantity, row.orderIds.size, Math.round(row.gross), Math.round(row.discount), Math.round(row.net)]),
+    ];
+    const csv = `\uFEFF${csvRows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `bao-cao-ban-hang_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   return <div className={styles.dashboard}>
-    <div className="d-flex justify-content-between align-items-center mb-4"><h1 className="h3 mb-0">Dashboard</h1></div>
+    <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4"><h1 className="h3 mb-0">Dashboard</h1><button type="button" className="btn btn-outline-primary rounded-pill" onClick={exportSalesReport}><i className="bi bi-download me-2" />Xuất báo cáo bán hàng</button></div>
     <div className="row g-3 g-lg-4 mb-4">
       <div className="col-sm-6 col-xl-3"><Metric icon="bi-people" tone={styles.iconPrimary} label="Tài khoản" value={users.length} /></div>
       <div className="col-sm-6 col-xl-3"><Metric icon="bi-graph-up" tone={styles.iconSuccess} label="Doanh thu" value={formatMoney(revenueTotal)} /></div>

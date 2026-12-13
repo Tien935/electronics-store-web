@@ -185,7 +185,7 @@ export default function CartPage() {
                   <input type="checkbox" className="form-check-input mt-0" checked={allSelected} onChange={toggleAll} aria-label="Chọn tất cả sản phẩm" />
                   Tất cả ({items.length})
                 </label>
-                <button type="button" className="btn btn-outline-primary rounded-pill px-4 fw-semibold" disabled={selectedItems.length === 0}>Mua ngay ({selectedCount})</button>
+                <button type="button" className="btn btn-outline-danger rounded-pill px-4 fw-semibold" disabled={selectedItems.length === 0}>Mua ngay ({selectedCount})</button>
               </div>
 
               <div className="d-flex flex-column gap-3">
